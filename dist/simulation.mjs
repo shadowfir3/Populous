@@ -1,20 +1,42 @@
-import {SIZE,CELLS,BIOMES,rng} from './world.mjs';
+import {SIZE,CELLS,BIOMES,WATER_BIOME,rng} from './world.mjs';
 
-export const SPECIES = [
-  {name:'Snails',singular:'Snail',color:'#b76f39',speed:.18,breed:78,hunger:.80,life:610,rank:0,habitat:'land',prey:[],initial:920},
-  {name:'Birds',singular:'Bird',color:'#4c869e',speed:2.4,breed:115,hunger:.53,life:850,rank:1,habitat:'land',prey:[0],initial:344},
-  {name:'Cats',singular:'Cat',color:'#b58843',speed:1.65,breed:165,hunger:.34,life:1050,rank:2,habitat:'land',prey:[1],initial:134},
-  {name:'Wolves',singular:'Wolf',color:'#855e86',speed:1.9,breed:230,hunger:.24,life:1380,rank:3,habitat:'land',prey:[2],initial:56},
-  {name:'Small fish',singular:'Small fish',color:'#348f8c',speed:1.2,breed:68,hunger:.85,life:540,rank:0,habitat:'water',prey:[],initial:702},
-  {name:'Amphibians',singular:'Amphibian',color:'#759348',speed:.74,breed:117,hunger:.49,life:790,rank:1,habitat:'both',prey:[4,0],initial:227},
-  {name:'Sharks',singular:'Shark',color:'#526c8c',speed:2.1,breed:205,hunger:.29,life:1200,rank:2,habitat:'water',prey:[4,5],initial:71}
+// Keep prey before their hunters so seeding can place hunters near existing prey.
+const roster = [
+  {id:'gazelle',name:'Grant’s gazelles',singular:'Grant’s gazelle',habitat:'land',color:'#bd813b',
+    speed:.82,breed:248,hunger:.51,life:800,initial:450,prey:[]},
+  {id:'oribi',name:'Oribis',singular:'Oribi',habitat:'land',color:'#966334',
+    speed:.75,breed:224,hunger:.47,life:790,initial:405,prey:[]},
+  {id:'waterbuck',name:'Waterbucks',singular:'Waterbuck',habitat:'land',color:'#797749',
+    speed:.66,breed:268,hunger:.46,life:910,initial:350,prey:[]},
+  {id:'wildDog',name:'African wild dogs',singular:'African wild dog',habitat:'land',color:'#855e86',
+    speed:1.56,breed:270,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
+  {id:'hyena',name:'Spotted hyenas',singular:'Spotted hyena',habitat:'land',color:'#b46572',
+    speed:1.47,breed:288,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
+  {id:'lion',name:'Lions',singular:'Lion',habitat:'land',color:'#bc562f',
+    speed:1.55,breed:325,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
+  {id:'copepod',name:'Antarctic copepods',singular:'Antarctic copepod',habitat:'water',color:'#348a86',
+    speed:.58,breed:170,hunger:.74,life:580,initial:445,prey:[]},
+  {id:'krill',name:'Antarctic krill',singular:'Antarctic krill',habitat:'water',color:'#c26964',
+    speed:.78,breed:174,hunger:.67,life:645,initial:405,prey:[]},
+  {id:'lanternfish',name:'Antarctic lanternfish',singular:'Antarctic lanternfish',habitat:'water',color:'#426b9a',
+    speed:1.16,breed:225,hunger:.15,life:870,initial:90,prey:['copepod','krill']},
+  {id:'silverfish',name:'Antarctic silverfish',singular:'Antarctic silverfish',habitat:'water',color:'#5486a3',
+    speed:1.34,breed:228,hunger:.15,life:920,initial:107,prey:['copepod','krill']},
+  {id:'squid',name:'Antarctic squid',singular:'Antarctic squid',habitat:'water',color:'#62589c',
+    speed:1.65,breed:260,hunger:.085,life:1200,initial:35,prey:['lanternfish','silverfish']},
+  {id:'toothfish',name:'Antarctic toothfish',singular:'Antarctic toothfish',habitat:'water',color:'#3c656a',
+    speed:1.87,breed:380,hunger:.075,life:1410,initial:12,prey:['silverfish','squid']}
 ];
+const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
+export const SPECIES=roster.map(spec=>({...spec,prey:spec.prey.map(id=>speciesIndex.get(id))}));
+const feedingOrder=SPECIES.map((_,index)=>index).reverse();
+const preySearchRadius={land:64,water:50};
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 function offset(p,dx,dy) {
   const x=p%SIZE+dx, y=Math.floor(p/SIZE)+dy;
   return x<0||y<0||x>=SIZE||y>=SIZE?-1:y*SIZE+x;
 }
-const fits=(s,biome)=>s===5 || (s===4||s===6)===(biome===6);
+const fits=(s,biome)=>(SPECIES[s].habitat==='water')===(biome===WATER_BIOME);
 export class lifeform {
   #reproductionState;
   constructor(id,species,pos,age,health,saturation,cycle) {
@@ -31,9 +53,6 @@ export class lifeform {
   get vigor(){return (this.ready?150:0)+this.health-this.age/SPECIES[this.species].life*100;}
   save(){return [this.id,this.species,this.pos,this.age,this.health,this.saturation,this.#reproductionState];}
 }
-class Snail extends lifeform {} class Bird extends lifeform {} class Cat extends lifeform {}
-class Wolf extends lifeform {} class Fish extends lifeform {} class Amphibian extends lifeform {} class Shark extends lifeform {}
-const types=[Snail,Bird,Cat,Wolf,Fish,Amphibian,Shark];
 const bucketWidth=24, columns=Math.ceil(SIZE/bucketWidth);
 const bucket=p=>Math.floor(p%SIZE/bucketWidth)+columns*Math.floor(Math.floor(p/SIZE)/bucketWidth);
 
@@ -66,10 +85,10 @@ export class Simulation {
     this.patches=new Map(saved?.patches);
     this.history=new History(saved?.history,Math.max(historyWidth,saved?.historyWidth||0));
     this.animals=[];this.cells=SPECIES.map(()=>new Map());this.buckets=SPECIES.map(()=>new Map());
-    this.counts=Array(7).fill(0);
+    this.counts=Array(SPECIES.length).fill(0);
     if(saved){
       this.random.state=saved.random;
-      for(const row of saved.animals) this.insert(new types[row[1]](...row));
+      for(const row of saved.animals) this.insert(new lifeform(...row));
     }else{
       this.seedPopulations();this.history.add(0,this.counts);
     }
@@ -91,10 +110,10 @@ export class Simulation {
   remove(a){this.index(a,false);a.health=0;this.counts[a.species]--;}
   spawn(s,p,initial=false){
     const spec=SPECIES[s], age=initial?this.rand(Math.floor(spec.life*.35)):0;
-    this.insert(new types[s](this.nextId++,s,p,age,100,initial?55+this.rand(45):65,initial?this.rand(spec.breed):spec.breed));
+    this.insert(new lifeform(this.nextId++,s,p,age,100,initial?55+this.rand(45):65,initial?this.rand(spec.breed):spec.breed));
   }
   seedPopulations(){
-    for(let s=0;s<7;s++){
+    for(let s=0;s<SPECIES.length;s++){
       const spec=SPECIES[s], goal=Math.round(spec.initial*(.91+.18*this.random.next()));
       let anchor=-1;
       const prey=spec.prey.flatMap(i=>Array.from(this.cells[i].values()));
@@ -104,7 +123,6 @@ export class Simulation {
         else if(prey.length && this.random.next()<.62) p=offset(prey[this.rand(prey.length)].pos,this.rand(35)-17,this.rand(35)-17);
         else p=this.rand(CELLS);
         if(p<0 || this.cells[s].has(p) || !fits(s,this.world.terrain[p])) continue;
-        if(s===5 && this.world.terrain[p]!==6 && this.random.next()<.75) continue;
         this.spawn(s,p,true);anchor=p;
       }
     }
@@ -134,13 +152,30 @@ export class Simulation {
     }
     return best;
   }
+  richerNeighbor(a) {
+    let best=a.pos, food=this.fertility(best);
+    if(food>=Math.ceil(100-a.saturation))return best;
+    const start=this.rand(dirs.length);
+    for(let i=0;i<dirs.length;i++){
+      const p=offset(a.pos,...dirs[(start+i)%dirs.length]);
+      if(p<0||!fits(a.species,this.world.terrain[p])||this.cells[a.species].has(p))continue;
+      const available=this.fertility(p);
+      if(available>food){best=p;food=available;}
+    }
+    return best;
+  }
   travel(a) {
     const spec=SPECIES[a.species], hungry=a.saturation<72;
+    const forage=hungry&&!spec.prey.length;
     let target;
-    if(hungry && spec.prey.length) target=this.nearest(a,spec.prey,46);
+    if(hungry && spec.prey.length) target=this.nearest(a,spec.prey,preySearchRadius[spec.habitat]);
     if(!target && a.ready) target=this.nearest(a,[a.species],25,b=>b.ready);
     let steps=Math.floor(a.movementSpeed+this.random.next());
     while(steps-->0){
+      if(forage){
+        const p=this.richerNeighbor(a);
+        if(p!==a.pos){this.move(a,p);continue;}
+      }
       let dx,dy;
       if(target){
         dx=target.pos%SIZE-a.pos%SIZE;dy=Math.floor(target.pos/SIZE)-Math.floor(a.pos/SIZE);
@@ -196,7 +231,7 @@ export class Simulation {
     const current=this.animals.slice();
     for(const a of current){a.advance();this.travel(a);}
     // End-of-tick feeding resolves predators before their prey can feed.
-    for(const s of [3,6,2,5,1,4,0]){
+    for(const s of feedingOrder){
       for(const a of this.cells[s].values()){
         this.feed(a);
         if(a.saturation===0)a.health-=3;

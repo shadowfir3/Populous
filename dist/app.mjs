@@ -4,8 +4,9 @@ import {mark,icon,animalArt} from './art.mjs';
 import {drawTerrain,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
-const metaKey='populous.session.v1',snapshotKey='populous.checkpoint.v1';
-const defaults=()=>({paused:false,speed:1,life:true,terrain:true,labels:true,visible:Array(7).fill(true),series:Array(7).fill(true),view:'atlas',scale:1,fit:true});
+const saveVersion=2;
+const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.v'+saveVersion;
+const defaults=()=>({paused:false,speed:1,life:true,terrain:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
 let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,building=false;
 const newSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const waitFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
@@ -14,7 +15,7 @@ function status(text){$('saveStatus').lastElementChild.textContent=text;}
 function saveMeta(){
   if(!sim || building)return;
   try{
-    localStorage.setItem(metaKey,JSON.stringify({version:1,seed:world.seed,tick:sim.tick,settings}));
+    localStorage.setItem(metaKey,JSON.stringify({version:saveVersion,seed:world.seed,tick:sim.tick,settings}));
     status('Saved locally');
   }catch{status('Storage unavailable');}
 }
@@ -51,18 +52,19 @@ async function restoreSnapshot(meta){
 function initializeUI(){
   $('mark').innerHTML=mark;
   for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
-  for(const [group,indices,glyph] of [['Terrestrial',[0,1,2,3],'land'],['Aquatic',[4,5,6],'water']]){
-    const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(glyph)+'</i>'+group;$('groups').append(h);
-    for(const s of indices){
-      const spec=SPECIES[s],button=document.createElement('button');button.className='speciesrow';button.dataset.species=s;
+  for(const [group,habitat] of [['Terrestrial','land'],['Aquatic','water']]){
+    const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(habitat)+'</i>'+group;$('groups').append(h);
+    for(const [s,spec] of SPECIES.entries()){
+      if(spec.habitat!==habitat)continue;
+      const button=document.createElement('button');button.className='speciesrow';button.dataset.species=s;
       button.setAttribute('aria-label','Show '+spec.name.toLowerCase());button.setAttribute('aria-pressed','true');
-      button.innerHTML='<span class="specimenbox">'+animalArt(s,spec.color)+'</span><span class="spname">'+spec.name+'</span><span class="amount" id="count'+s+'">0</span><span class="toggle"></span>';
+      button.innerHTML='<span class="specimenbox">'+animalArt(spec.id,spec.color)+'</span><span class="spname">'+spec.name+'</span><span class="amount" id="count'+s+'">0</span><span class="toggle"></span>';
       button.onclick=()=>{settings.visible[s]=!settings.visible[s];refresh();saveMeta();};$('groups').append(button);
     }
   }
   $('biomes').innerHTML=BIOMES.map(b=>'<span class="biomeitem"><span class="swatch" style="--color:'+b.color+'"></span>'+b.name+'</span>').join('');
-  for(let s=0;s<7;s++){
-    const spec=SPECIES[s],b=document.createElement('button');b.className='series';b.dataset.series=s;
+  for(const [s,spec] of SPECIES.entries()){
+    const b=document.createElement('button');b.className='series';b.dataset.series=s;
     b.innerHTML='<span style="background:'+spec.color+'"></span>'+spec.name;
     b.onclick=()=>{settings.series[s]=!settings.series[s];refresh();saveMeta();};$('graphLegend').append(b);
   }
@@ -183,6 +185,13 @@ window.addEventListener('pagehide',saveMeta);
 window.addEventListener('resize',()=>{if(sim)sim.history.width=Math.max(sim.history.width,Math.ceil(innerWidth));renderGraph();});
 initializeUI();
 const meta=read(metaKey);
-if(meta?.version===1&&Number.isInteger(meta.seed)&&Number.isSafeInteger(meta.tick)&&meta.tick>=0){
+if(meta?.version===saveVersion&&Number.isInteger(meta.seed)&&Number.isSafeInteger(meta.tick)&&meta.tick>=0){
   settings={...defaults(),...meta.settings};void start(meta.seed,meta);
-}else void start(newSeed(),null);
+}else{
+  const previous=read('populous.session.v1');
+  if(previous?.version===1&&Number.isInteger(previous.seed)){
+    const fresh=defaults();
+    settings={...fresh,...previous.settings,visible:fresh.visible,series:fresh.series};
+    void start(previous.seed,null);
+  }else void start(newSeed(),null);
+}

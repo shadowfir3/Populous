@@ -1,14 +1,17 @@
 export const SIZE = 1080;
 export const CELLS = SIZE * SIZE;
+export const WATER_BIOME = 6;
+const FERTILITY_FACTOR = .5;
 export const BIOMES = [
   {name:'Polar ice', color:'#e4e9db', capacity:34, recovery:24},
   {name:'Boreal forest', color:'#77977c', capacity:157, recovery:5},
-  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3},
+  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3, fertilityCap:85},
   {name:'Steppe', color:'#c3b576', capacity:93, recovery:9},
   {name:'Desert', color:'#d9b77c', capacity:38, recovery:18},
-  {name:'Jungle', color:'#548367', capacity:244, recovery:2},
-  {name:'Water', color:'#76a7a6', capacity:191, recovery:4}
+  {name:'Jungle', color:'#548367', capacity:244, recovery:2, fertilityCap:90},
+  {name:'Water', color:'#76a7a6', capacity:191, recovery:4, fertilityCap:80}
 ];
+const baseFertility=BIOMES.map(({capacity,fertilityCap=Infinity})=>Math.min(capacity*FERTILITY_FACTOR,fertilityCap));
 export function rng(seed) {
   return {
     state: seed >>> 0,
@@ -61,21 +64,21 @@ export function generateWorld(seed) {
   const target=CELLS*(.158+random.next()*.039);
   let level=0, total=0;
   while(level<4095 && total+histogram[level]<=target) total+=histogram[level++];
-  const rgba=new Uint8ClampedArray(CELLS*4), counts=Array(7).fill(0);
+  const rgba=new Uint8ClampedArray(CELLS*4), counts=Array(BIOMES.length).fill(0);
   const base=[[220,226,213],[111,144,115],[157,177,112],[190,177,111],[217,183,126],[71,117,85],[110,159,160]];
   for(let y=0,p=0;y<SIZE;y++) {
     for(let x=0;x<SIZE;x++,p++) {
       const e=elevation[p], c=climate[p]/255, wet=wetness[p]/255;
-      const kind=e<level?6:c<.13?0:c<.32?1:c<.53?2:c<.69?(wet>.58?2:3):c<.88?(wet>.53?5:4):(wet<.33?4:5);
+      const kind=e<level?WATER_BIOME:c<.13?0:c<.32?1:c<.53?2:c<.69?(wet>.58?2:3):c<.88?(wet>.53?5:4):(wet<.33?4:5);
       terrain[p]=kind; counts[kind]++;
       temperature[p]=Math.round(-19+53*c-9*(e/4095-.45));
-      capacity[p]=Math.round(BIOMES[kind].capacity*(.87+.13*wet));
+      capacity[p]=Math.round(baseFertility[kind]*(.87+.13*wet));
       const grain=(random.next()-.5)*12;
       const slope=relief[p]-relief[Math.max(0,p-(x>0?1:0)-(y>0?SIZE:0))];
       const ridge=relief[p]-e/4095*138;
       let tone=clamp(slope*4.6,-35,34)+ridge*.22+(e/4095-.5)*62+grain;
       const color=base[kind]; let r=color[0],g=color[1],b=color[2];
-      if(kind===6) {
+      if(kind===WATER_BIOME) {
         const depth=clamp((level-e)/650,0,1);
         r=147-depth*65;g=187-depth*42;b=179-depth*29;
         const band=(level-e)%60;

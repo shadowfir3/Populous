@@ -63,7 +63,7 @@ export function drawLabels(canvas,world){
 export function drawAnimals(canvas,sim,settings){
   const g=canvas.getContext('2d');g.clearRect(0,0,SIZE,SIZE);
   if(!settings.life)return;
-  for(let s=0;s<7;s++){
+  for(let s=0;s<SPECIES.length;s++){
     if(!settings.visible[s])continue;
     const color=SPECIES[s].color;
     g.fillStyle='#35403099';
@@ -98,7 +98,7 @@ export function drawGraph(canvas,sim,settings,windowScale,endTick,fit){
   const rows=sim.history.range(start,end,width);
   if(end===sim.tick&&rows.at(-1)?.[0]!==end)rows.push([end,...sim.counts]);
   let maximum=1;
-  for(const row of rows)for(let s=0;s<7;s++)if(settings.series[s])maximum=Math.max(maximum,row[s+1]);
+  for(const row of rows)for(let s=0;s<SPECIES.length;s++)if(settings.series[s])maximum=Math.max(maximum,row[s+1]);
   const step=10**Math.floor(Math.log10(maximum));maximum=Math.ceil(maximum/step)*step;
   g.font='12px monospace';g.fillStyle='#63715f';g.textAlign='left';g.fillText('Population',left,17);
   for(let i=0;i<=4;i++){
@@ -108,7 +108,7 @@ export function drawGraph(canvas,sim,settings,windowScale,endTick,fit){
   const divisions=w<500?3:6;
   for(let i=0;i<=divisions;i++){const x=left+i*width/divisions;g.textAlign=i===divisions?'right':'center';g.fillText(Math.round(start+i*(domainEnd-start)/divisions).toLocaleString(),x,h-23);}
   g.setLineDash([]);g.textAlign='center';g.fillText('Simulation tick',left+width/2,h-3);
-  for(let s=0;s<7;s++){
+  for(let s=0;s<SPECIES.length;s++){
     if(!settings.series[s])continue;
     g.strokeStyle=SPECIES[s].color;g.fillStyle=SPECIES[s].color;g.lineWidth=2;g.lineJoin='round';g.beginPath();let x,y;
     rows.forEach((row,i)=>{x=left+(row[0]-start)/(domainEnd-start)*width;y=top+height*(1-row[s+1]/maximum);if(i)g.lineTo(x,y);else g.moveTo(x,y);});
