@@ -1,15 +1,15 @@
 export const SIZE = 1080;
 export const CELLS = SIZE * SIZE;
 export const WATER_BIOME = 6;
-const FERTILITY_FACTOR = .5;
+const FERTILITY_FACTOR = .375;
 export const BIOMES = [
   {name:'Polar ice', color:'#e4e9db', capacity:34, recovery:24},
   {name:'Boreal forest', color:'#77977c', capacity:157, recovery:5},
-  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3, fertilityCap:85},
+  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3, fertilityCap:64},
   {name:'Steppe', color:'#c3b576', capacity:93, recovery:9},
   {name:'Desert', color:'#d9b77c', capacity:38, recovery:18},
-  {name:'Jungle', color:'#548367', capacity:244, recovery:2, fertilityCap:90},
-  {name:'Water', color:'#76a7a6', capacity:191, recovery:4, fertilityCap:80}
+  {name:'Jungle', color:'#548367', capacity:244, recovery:2, fertilityCap:68},
+  {name:'Water', color:'#76a7a6', capacity:191, recovery:4, fertilityCap:60}
 ];
 const baseFertility=BIOMES.map(({capacity,fertilityCap=Infinity})=>Math.min(capacity*FERTILITY_FACTOR,fertilityCap));
 export function rng(seed) {

@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Populous",
   "short_name": "Populous",
-  "description": "A living atlas with 12 species and procedurally generated biomes.",
+  "description": "A living atlas with 15 animal groups and an eight-level food web.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

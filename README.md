@@ -1,6 +1,6 @@
 # Populous
 
-Populous simulates six land and six water species on a seeded 1,080 × 1,080 biome map. Each cell covers 10 km². Hover or tap a cell to inspect its average temperature and remaining fertility.
+Populous simulates eight animal groups in each habitat, with one human population shared by land and water. Each cell on the seeded 1,080 × 1,080 map covers 10 km². Hover or tap a cell to inspect its average temperature and remaining fertility.
 
 ## Run locally
 
@@ -16,15 +16,15 @@ On iPhone or iPad, open Populous in Safari, tap **Share → Add to Home Screen**
 
 ## Simulation
 
-The terrestrial web links Grant’s gazelles, oribis, and waterbucks to African wild dogs, spotted hyenas, and lions. The aquatic web links Antarctic copepods and krill to lanternfish and silverfish, which feed Antarctic squid. Toothfish hunt squid and silverfish. [African mammal food-web dataset](https://doi.org/10.5061/dryad.zkh1893nh) · [Weddell Sea diet records](https://github.com/EcoComplex/SouthMetawebs/blob/main/Data/WeddellSea_links_standarized.csv)
+On land, deer, rabbits, and buffalo graze plants and are hunted by foxes, wild dogs, hyenas, and lions. One eight-level route through the water food web runs from algae to plankton, small fish, medium fish, squid, large fish, sharks, and humans. Humans can hunt in either habitat. The census shows each group’s food and its highest level in the web.
 
-Each animal moves at its species' speed. Hungry predators seek prey, and breeding-ready animals seek a nearby mate. Fertility represents vegetation on land and phytoplankton in water. When a hungry grazer’s current tile falls short of a full meal, it favors a richer neighboring tile in its habitat. Biome base fertility is halved and capped at 85 in Grassland, 90 in Jungle, and 80 in Water before applying local moisture. Positive fertility recovers at a biome-specific rate up to each tile’s capacity. A depleted cell stays barren.
+Each animal moves at its species' speed. Hungry predators seek prey, and breeding-ready animals seek a nearby mate. Fertility represents plants on land and algae in water. When a hungry grazer’s current tile falls short of a full meal, it favors a richer neighboring tile in its habitat. Base fertility is 37.5% of its original value, with caps of 64 in Grassland, 68 in Jungle, and 60 in Water before applying local moisture. Positive fertility recovers at a biome-specific rate up to each tile’s capacity. A depleted cell stays barren.
 
 A tick resolves feeding from the top of each food chain before neighboring pairs reproduce. A crowded birth can push older or less reproductive animals along a line into available habitat. An empty world stops ticking.
 
 The browser saves the seed, tick, display settings, and periodic checkpoints in local storage. A checkpoint records animals, random generator state, fertility changes, and population history. Reopening the same origin restores the checkpoint and replays the remaining ticks. Local history retains individual recent ticks and uses progressively coarser samples for older periods.
 
-Opening a world saved with the original seven-species roster starts the new ecosystem at tick zero using the saved terrain seed and general display settings. The original save stays available to the first-run version.
+The eight-group update can restore checkpoints from the previous 12-species version. Foxes, sharks, and humans enter the simulation at the checkpoint tick alongside its existing inhabitants. If only the seed is available, or the save uses the original seven-species roster, the expanded ecosystem starts at tick zero on the saved map.
 
 ## Rendering
 

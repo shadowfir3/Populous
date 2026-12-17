@@ -72,7 +72,9 @@ aside{display:flex;flex-direction:column;gap:15px;min-width:0}
 .speciesrow:last-child{border-bottom:0}
 .specimenbox{width:37px;display:flex;align-items:center;justify-content:center;flex:none}
 .specimen{width:33px;height:21px}
-.speciesrow .amount{margin-left:auto;font:500 .8rem var(--mono);font-variant-numeric:tabular-nums}
+.speciesinfo{min-width:0;display:grid;gap:3px}
+.diet{font-size:.72rem;line-height:1.25;color:var(--muted)}
+.speciesrow .amount{flex:none;margin-left:auto;font:500 .8rem var(--mono);font-variant-numeric:tabular-nums}
 .toggle{width:25px;height:14px;border-radius:99px;background:#849878;padding:2px;display:inline-flex;align-items:center;justify-content:flex-end;margin-left:6px;flex:none}
 .toggle::after{display:block;content:"";width:10px;height:10px;border-radius:50%;background:#fffef6;box-shadow:0 1px 2px #24362230}
 [aria-pressed=false] .toggle{background:#c8ccbf;justify-content:flex-start}

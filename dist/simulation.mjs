@@ -1,42 +1,56 @@
 import {SIZE,CELLS,BIOMES,WATER_BIOME,rng} from './world.mjs';
 
-// Keep prey before their hunters so seeding can place hunters near existing prey.
+// The first twelve indices are stored in checkpoints from the previous release.
 const roster = [
-  {id:'gazelle',name:'Grant’s gazelles',singular:'Grant’s gazelle',habitat:'land',color:'#bd813b',
+  {id:'gazelle',name:'Deer',singular:'Deer',habitat:'land',color:'#bd813b',
     speed:.82,breed:248,hunger:.51,life:800,initial:450,prey:[]},
-  {id:'oribi',name:'Oribis',singular:'Oribi',habitat:'land',color:'#966334',
+  {id:'oribi',name:'Rabbits',singular:'Rabbit',habitat:'land',color:'#966334',
     speed:.75,breed:224,hunger:.47,life:790,initial:405,prey:[]},
-  {id:'waterbuck',name:'Waterbucks',singular:'Waterbuck',habitat:'land',color:'#797749',
+  {id:'waterbuck',name:'Buffalo',singular:'Buffalo',habitat:'land',color:'#797749',
     speed:.66,breed:268,hunger:.46,life:910,initial:350,prey:[]},
-  {id:'wildDog',name:'African wild dogs',singular:'African wild dog',habitat:'land',color:'#855e86',
+  {id:'wildDog',name:'Wild dogs',singular:'Wild dog',habitat:'land',color:'#855e86',
     speed:1.56,breed:270,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
-  {id:'hyena',name:'Spotted hyenas',singular:'Spotted hyena',habitat:'land',color:'#b46572',
+  {id:'hyena',name:'Hyenas',singular:'Hyena',habitat:'land',color:'#b46572',
     speed:1.47,breed:288,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
   {id:'lion',name:'Lions',singular:'Lion',habitat:'land',color:'#bc562f',
     speed:1.55,breed:325,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
-  {id:'copepod',name:'Antarctic copepods',singular:'Antarctic copepod',habitat:'water',color:'#348a86',
-    speed:.58,breed:170,hunger:.74,life:580,initial:445,prey:[]},
-  {id:'krill',name:'Antarctic krill',singular:'Antarctic krill',habitat:'water',color:'#c26964',
-    speed:.78,breed:174,hunger:.67,life:645,initial:405,prey:[]},
-  {id:'lanternfish',name:'Antarctic lanternfish',singular:'Antarctic lanternfish',habitat:'water',color:'#426b9a',
-    speed:1.16,breed:225,hunger:.15,life:870,initial:90,prey:['copepod','krill']},
-  {id:'silverfish',name:'Antarctic silverfish',singular:'Antarctic silverfish',habitat:'water',color:'#5486a3',
-    speed:1.34,breed:228,hunger:.15,life:920,initial:107,prey:['copepod','krill']},
-  {id:'squid',name:'Antarctic squid',singular:'Antarctic squid',habitat:'water',color:'#62589c',
-    speed:1.65,breed:260,hunger:.085,life:1200,initial:35,prey:['lanternfish','silverfish']},
-  {id:'toothfish',name:'Antarctic toothfish',singular:'Antarctic toothfish',habitat:'water',color:'#3c656a',
-    speed:1.87,breed:380,hunger:.075,life:1410,initial:12,prey:['silverfish','squid']}
+  {id:'copepod',name:'Plankton',singular:'Plankton',habitat:'water',color:'#348a86',
+    speed:.58,breed:250,hunger:.74,life:580,initial:445,prey:[]},
+  {id:'krill',name:'Shrimp',singular:'Shrimp',habitat:'water',color:'#c26964',
+    speed:.78,breed:220,hunger:.67,life:645,initial:405,prey:[]},
+  {id:'lanternfish',name:'Small fish',singular:'Small fish',habitat:'water',color:'#426b9a',
+    speed:1.24,breed:195,hunger:.15,life:990,initial:120,prey:['copepod','krill']},
+  {id:'silverfish',name:'Medium fish',singular:'Medium fish',habitat:'water',color:'#5486a3',
+    speed:1.34,breed:228,hunger:.115,life:920,initial:107,prey:['lanternfish','krill','copepod']},
+  {id:'squid',name:'Squid',singular:'Squid',habitat:'water',color:'#62589c',
+    speed:1.65,breed:260,hunger:.085,life:1200,initial:42,prey:['lanternfish','silverfish']},
+  {id:'toothfish',name:'Large fish',singular:'Large fish',habitat:'water',color:'#3c656a',
+    speed:1.87,breed:335,hunger:.075,life:1490,initial:30,prey:['silverfish','squid']},
+  {id:'fox',name:'Foxes',singular:'Fox',habitat:'land',color:'#b97458',
+    speed:1.38,breed:275,hunger:.12,life:1200,initial:35,prey:['oribi','gazelle']},
+  {id:'shark',name:'Sharks',singular:'Shark',habitat:'water',color:'#3c5371',
+    speed:1.82,breed:375,hunger:.045,life:1510,initial:16,prey:['toothfish','squid']},
+  {id:'human',name:'Humans',singular:'Human',habitat:'both',color:'#703e57',
+    speed:1.55,breed:430,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
 ];
 const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
-export const SPECIES=roster.map(spec=>({...spec,prey:spec.prey.map(id=>speciesIndex.get(id))}));
+export const SPECIES=[];
+for(const spec of roster){
+  const prey=spec.prey.map(id=>speciesIndex.get(id));
+  const level=prey.length?1+Math.max(...prey.map(index=>SPECIES[index].level)):2;
+  SPECIES.push({...spec,prey,level});
+}
 const feedingOrder=SPECIES.map((_,index)=>index).reverse();
-const preySearchRadius={land:64,water:50};
+const preySearchRadius={land:64,water:50,both:64};
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 function offset(p,dx,dy) {
   const x=p%SIZE+dx, y=Math.floor(p/SIZE)+dy;
   return x<0||y<0||x>=SIZE||y>=SIZE?-1:y*SIZE+x;
 }
-const fits=(s,biome)=>(SPECIES[s].habitat==='water')===(biome===WATER_BIOME);
+function fits(species,biome) {
+  const {habitat}=SPECIES[species];
+  return habitat==='both'||(habitat==='water')===(biome===WATER_BIOME);
+}
 export class lifeform {
   #reproductionState;
   constructor(id,species,pos,age,health,saturation,cycle) {
@@ -112,8 +126,8 @@ export class Simulation {
     const spec=SPECIES[s], age=initial?this.rand(Math.floor(spec.life*.35)):0;
     this.insert(new lifeform(this.nextId++,s,p,age,100,initial?55+this.rand(45):65,initial?this.rand(spec.breed):spec.breed));
   }
-  seedPopulations(){
-    for(let s=0;s<SPECIES.length;s++){
+  seedPopulations(first=0){
+    for(let s=first;s<SPECIES.length;s++){
       const spec=SPECIES[s], goal=Math.round(spec.initial*(.91+.18*this.random.next()));
       let anchor=-1;
       const prey=spec.prey.flatMap(i=>Array.from(this.cells[i].values()));
@@ -126,6 +140,16 @@ export class Simulation {
         this.spawn(s,p,true);anchor=p;
       }
     }
+  }
+  expandPreviousRoster(){
+    this.seedPopulations(speciesIndex.get('fox'));
+    for(const rows of this.history.levels){
+      for(const row of rows){
+        while(row.length<SPECIES.length+1)row.push(0);
+        if(row[0]===this.tick)row.splice(1,SPECIES.length,...this.counts);
+      }
+    }
+    if(!this.history.levels.length)this.history.add(this.tick,this.counts);
   }
   fertility(p){
     const patch=this.patches.get(p);

@@ -4,7 +4,7 @@ import {mark,icon,animalArt} from './art.mjs';
 import {drawTerrain,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
-const saveVersion=2;
+const saveVersion=3;
 const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.v'+saveVersion;
 const defaults=()=>({paused:false,speed:1,life:true,terrain:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
 let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,building=false;
@@ -38,7 +38,7 @@ async function checkpoint(){
   finally{checkpointJob=null;}
 }
 async function restoreSnapshot(meta){
-  const record=read(snapshotKey);if(!record || record.seed!==meta.seed)return null;
+  const record=read('populous.checkpoint.v'+meta.version);if(!record || record.seed!==meta.seed)return null;
   try{
     let raw=record.data;
     if(record.format==='gzip'){
@@ -49,16 +49,24 @@ async function restoreSnapshot(meta){
     return saved.tick<=meta.tick&&Array.isArray(saved.animals)?saved:null;
   }catch{return null;}
 }
+function speciesDiet(spec){
+  const food=spec.prey.length?spec.prey.map(index=>SPECIES[index].name.toLowerCase()).join(', '):
+    spec.habitat==='land'?'plants':'algae';
+  return 'Level '+spec.level+' · Eats '+food;
+}
 function initializeUI(){
   $('mark').innerHTML=mark;
   for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
-  for(const [group,habitat] of [['Terrestrial','land'],['Aquatic','water']]){
-    const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(habitat)+'</i>'+group;$('groups').append(h);
+  for(const [group,habitat,glyph] of [['Land','land','land'],['Water','water','water'],['Land & water','both','people']]){
+    const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(glyph)+'</i>'+group;$('groups').append(h);
     for(const [s,spec] of SPECIES.entries()){
       if(spec.habitat!==habitat)continue;
       const button=document.createElement('button');button.className='speciesrow';button.dataset.species=s;
       button.setAttribute('aria-label','Show '+spec.name.toLowerCase());button.setAttribute('aria-pressed','true');
-      button.innerHTML='<span class="specimenbox">'+animalArt(spec.id,spec.color)+'</span><span class="spname">'+spec.name+'</span><span class="amount" id="count'+s+'">0</span><span class="toggle"></span>';
+      button.setAttribute('aria-describedby','diet'+s);
+      button.innerHTML='<span class="specimenbox">'+animalArt(spec.id,spec.color)+'</span>'+
+        '<span class="speciesinfo"><span class="spname">'+spec.name+'</span><span class="diet" id="diet'+s+'">'+speciesDiet(spec)+'</span></span>'+
+        '<span class="amount" id="count'+s+'">0</span><span class="toggle"></span>';
       button.onclick=()=>{settings.visible[s]=!settings.visible[s];refresh();saveMeta();};$('groups').append(button);
     }
   }
@@ -120,8 +128,16 @@ async function start(seed,meta){
   world=generateWorld(seed);
   const saved=meta?await restoreSnapshot(meta):null;
   const width=Math.max(2048,Math.ceil(innerWidth));
-  try{sim=new Simulation(world,saved,width);}catch{sim=new Simulation(world,null,width);}
-  if(meta){
+  const upgrading=meta?.version===2;
+  let shouldReplay=meta&&!upgrading;
+  try{
+    sim=new Simulation(world,saved,width);
+    if(saved&&upgrading){
+      sim.expandPreviousRoster();
+      shouldReplay=true;
+    }
+  }catch{sim=new Simulation(world,null,width);}
+  if(shouldReplay){
     while(sim.tick<meta.tick&&sim.animals.length){
       const limit=performance.now()+35;
       do{sim.step();}while(sim.tick<meta.tick&&sim.animals.length&&performance.now()<limit);
@@ -184,14 +200,22 @@ document.addEventListener('visibilitychange',()=>{saveMeta();if(document.hidden)
 window.addEventListener('pagehide',saveMeta);
 window.addEventListener('resize',()=>{if(sim)sim.history.width=Math.max(sim.history.width,Math.ceil(innerWidth));renderGraph();});
 initializeUI();
+const validSession=(session,version)=>session?.version===version&&Number.isInteger(session.seed)&&Number.isSafeInteger(session.tick)&&session.tick>=0;
 const meta=read(metaKey);
-if(meta?.version===saveVersion&&Number.isInteger(meta.seed)&&Number.isSafeInteger(meta.tick)&&meta.tick>=0){
+if(validSession(meta,saveVersion)){
   settings={...defaults(),...meta.settings};void start(meta.seed,meta);
 }else{
-  const previous=read('populous.session.v1');
-  if(previous?.version===1&&Number.isInteger(previous.seed)){
+  const previous=read('populous.session.v2');
+  const firstRun=read('populous.session.v1');
+  if(validSession(previous,2)){
     const fresh=defaults();
-    settings={...fresh,...previous.settings,visible:fresh.visible,series:fresh.series};
-    void start(previous.seed,null);
+    settings={...fresh,...previous.settings};
+    settings.visible=fresh.visible.map((value,i)=>previous.settings?.visible?.[i]??value);
+    settings.series=fresh.series.map((value,i)=>previous.settings?.series?.[i]??value);
+    void start(previous.seed,previous);
+  }else if(validSession(firstRun,1)){
+    const fresh=defaults();
+    settings={...fresh,...firstRun.settings,visible:fresh.visible,series:fresh.series};
+    void start(firstRun.seed,null);
   }else void start(newSeed(),null);
 }

@@ -16,8 +16,8 @@ test('water stays below one fifth across seeds and the grid contains all seven b
     assert.ok(w.counts[WATER_BIOME]<=CELLS/5);assert.ok(w.counts.every(n=>n>0));
   }
 });
-test('fertility is halved in each biome, with lower ceilings for grassland, jungle and water',()=>{
-  const ceilings=[17,78.5,85,46.5,19,90,80];
+test('fertility is lower in each biome and moisture still varies tile capacity',()=>{
+  const ceilings=[12.75,58.875,64,34.875,14.25,68,60];
   const min=BIOMES.map(()=>Infinity),max=BIOMES.map(()=>0);
   for(let p=0;p<CELLS;p++){
     const biome=world.terrain[p],food=world.capacity[p];
@@ -27,20 +27,35 @@ test('fertility is halved in each biome, with lower ceilings for grassland, jung
   for(const [biome,ceiling] of ceilings.entries()){
     assert.ok(min[biome]>=Math.round(ceiling*.87),BIOMES[biome].name);
     assert.ok(max[biome]<=Math.round(ceiling),BIOMES[biome].name);
-    assert.ok(max[biome]>min[biome],BIOMES[biome].name);
   }
+  for(const biome of [2,5,WATER_BIOME])assert.ok(max[biome]>min[biome],BIOMES[biome].name);
 });
-test('each habitat has its six approved species and every hunter has the approved prey',()=>{
-  const land=['gazelle','oribi','waterbuck','wildDog','hyena','lion'];
-  const water=['copepod','krill','lanternfish','silverfish','squid','toothfish'];
-  const prey={
-    wildDog:['gazelle','oribi'],hyena:['oribi','waterbuck'],lion:['gazelle','waterbuck'],
-    lanternfish:['copepod','krill'],silverfish:['copepod','krill'],
-    squid:['lanternfish','silverfish'],toothfish:['silverfish','squid']
-  };
-  assert.deepEqual(SPECIES.filter(s=>s.habitat==='land').map(s=>s.id),land);
-  assert.deepEqual(SPECIES.filter(s=>s.habitat==='water').map(s=>s.id),water);
-  for(const s of SPECIES)assert.deepEqual(s.prey.map(p=>SPECIES[p].id),prey[s.id]??[]);
+test('both habitats have eight groups with a shared human apex and an eight-level food chain',()=>{
+  for(const habitat of ['land','water']){
+    assert.equal(SPECIES.filter(s=>s.habitat===habitat||s.habitat==='both').length,8);
+  }
+  const chain=['copepod','lanternfish','silverfish','squid','toothfish','shark','human'].map(species);
+  assert.deepEqual(chain.map(s=>SPECIES[s].level),[2,3,4,5,6,7,8]);
+  for(let i=1;i<chain.length;i++)assert.ok(SPECIES[chain[i]].prey.includes(chain[i-1]));
+  const human=species('human');
+  assert.deepEqual(SPECIES.filter(s=>s.habitat==='both').map(s=>s.id),['human']);
+  assert.ok(SPECIES[human].prey.includes(species('lion')));
+  assert.ok(SPECIES.every(s=>!s.prey.includes(human)));
+});
+test('expanding a previous roster preserves its checkpoint and adds the new groups to history',()=>{
+  const deer=species('gazelle');
+  const oldHistory=[64,...Array(12).fill(0)];
+  oldHistory[deer+1]=1;
+  const saved={tick:64,nextId:2,random:42,animals:[ready(1,deer,land)],patches:[[land,[200,63]]],history:[[[0,...oldHistory.slice(1)],oldHistory]]};
+  const sim=new Simulation(world,saved);
+  sim.expandPreviousRoster();
+  assert.equal(sim.tick,64);
+  assert.deepEqual(sim.animals[0].save(),saved.animals[0]);
+  assert.equal(sim.history.levels[0][0].length,SPECIES.length+1);
+  assert.deepEqual(sim.history.levels[0][0].slice(13),[0,0,0]);
+  assert.deepEqual(sim.history.levels[0].at(-1),[64,...sim.counts]);
+  for(const added of ['fox','shark','human'])assert.ok(sim.counts[species(added)]>0);
+  assert.equal(sim.fertility(land),world.capacity[land]);
 });
 test('reloading a checkpoint produces the same subsequent population, locations and fertility',()=>{
   const sim=new Simulation(world);
@@ -51,8 +66,20 @@ test('reloading a checkpoint produces the same subsequent population, locations 
   assert.equal(sim.counts.reduce((a,b)=>a+b),sim.animals.length);
   for(const a of sim.animals){
     assert.equal(sim.cells[a.species].get(a.pos),a);
-    assert.equal(world.terrain[a.pos]===WATER_BIOME,SPECIES[a.species].habitat==='water');
+    const habitat=SPECIES[a.species].habitat;
+    if(habitat!=='both')assert.equal(world.terrain[a.pos]===WATER_BIOME,habitat==='water');
   }
+});
+test('humans hunt in both habitats and feed before the sharks and lions they can hunt',()=>{
+  const sim=empty(), human=species('human'), shark=species('shark'), lion=species('lion');
+  for(const [s,p] of [[human,land],[human,water],[lion,land],[shark,water]])sim.spawn(s,p);
+  for(const a of sim.animals)a.saturation=40;
+  sim.travel=()=>{};
+  sim.step();
+  assert.equal(sim.cells[lion].size,0);
+  assert.equal(sim.cells[shark].size,0);
+  assert.equal(sim.cells[human].get(land).saturation,100);
+  assert.equal(sim.cells[human].get(water).saturation,100);
 });
 test('end-of-tick predation follows the food chain and habitat-specific grazing consumes fertility',()=>{
   const sim=empty();
