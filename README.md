@@ -4,9 +4,15 @@ Populous simulates six land and six water species on a seeded 1,080 × 1,080 bio
 
 ## Run locally
 
-From the repository root, run `python3 -m http.server 8080 --directory dist` and open [Populous on localhost](http://localhost:8080). All simulation, rendering, and storage run in the browser. The app has no package dependencies.
+From the repository root, run `python3 -m http.server 3000` and open [Populous on localhost](http://localhost:3000). All simulation, rendering, and storage run in the browser.
 
 The atlas has terrain, label, and lifeform overlays, a per-species census, and a separate population graph. Use the time controls to pause or advance at 1×, 2×, or 4×. New world replaces the current session after confirmation.
+
+## GitHub Pages and iOS
+
+GitHub Pages serves the root of `feature/earth-food-webs`. The checked-in `index.html` embeds the JavaScript and CSS. Changes to `dist/` can be bundled into the root page by running `npm ci` and `npm run build`, then committing the generated `index.html`. The site runs directly from the published files. [Open Populous](https://shadowfir3.github.io/Populous/)
+
+On iPhone or iPad, open Populous in Safari, tap **Share → Add to Home Screen**, enable **Open as Web App** if shown, and tap **Add**. Launch the Home Screen app once while online to cache it for offline use. The app saves the simulation on the device.
 
 ## Simulation
 

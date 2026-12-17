@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Populous",
+  "short_name": "Populous",
+  "description": "A living atlas with 12 species and procedurally generated biomes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f4ed",
+  "theme_color": "#f6f5ee",
+  "icons": [
+    {"src": "icons/populous-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/populous-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

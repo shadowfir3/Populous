@@ -1,6 +1,7 @@
 :root{color-scheme:light;--page:#f5f4ed;--paper:#fcfbf5;--ink:#25392f;--muted:#68736b;--line:#d7d9cc;--forest:#324d39;--mono:"IBM Plex Mono",ui-monospace,"Liberation Mono",monospace;--serif:"Source Serif 4","Iowan Old Style","Palatino Linotype",Georgia,serif;--sans:"DM Sans","Segoe UI",Arial,sans-serif}
 *{box-sizing:border-box}
 body{min-width:300px;margin:0;background-color:var(--page);color:var(--ink);font:16px/1.4 var(--sans);-webkit-font-smoothing:antialiased}
+body{padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}
 button, input{font:inherit}
 button{cursor:pointer;color:inherit;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;background:none;font-size:.875rem;font-weight:570;line-height:1.15}
 button:focus-visible,input:focus-visible{outline:2px solid #8e6739;outline-offset:3px}
@@ -8,7 +9,7 @@ button:disabled{cursor:default;opacity:.45}
 button:not(:disabled):hover{filter:brightness(.94)}
 i[data-icon],#mark{display:inline-flex;align-items:center;justify-content:center;font-style:normal}
 [hidden]{display:none!important}
-.masthead{background:var(--paper);border-bottom:1px solid var(--line)}
+.masthead{background:var(--paper);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
 .mastinner,main{width:min(1240px,calc(100% - 88px));margin:auto}
 .mastinner{height:82px;display:flex;align-items:center;gap:clamp(32px,6vw,100px)}
 .brand{display:flex;align-items:center;gap:12px}
@@ -86,8 +87,9 @@ input{accent-color:#536e46}
 .mapcard:fullscreen,.mapcard.expanded{background:var(--paper);display:flex;flex-direction:column;align-items:stretch;justify-content:center}
 .mapcard.expanded{position:fixed;inset:0;z-index:20;border-radius:0}
 .mapcard:fullscreen .atlasframe,.mapcard.expanded .atlasframe{display:flex;align-items:center;justify-content:center;min-height:0;flex:1;background:#e5e6da}
-.mapcard:fullscreen .canvaswrap,.mapcard.expanded .canvaswrap{width:min(100vw,calc(100dvh - 93px))}
-main{padding-bottom:40px}
+.mapcard:fullscreen,.mapcard.expanded{padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.mapcard:fullscreen .canvaswrap,.mapcard.expanded .canvaswrap{width:min(100%,calc(100dvh - 93px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)))}
+main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
 .graphmode{grid-template-columns:1fr}.graphmode .mapcard,.graphmode .census,.graphmode .biomelegend{display:none}
 .graphmode .controls{display:flex;align-items:center;justify-content:space-between}
 .graphmode .controls .panelhead{border:0;gap:18px}.graphmode .controls .playback{width:300px}

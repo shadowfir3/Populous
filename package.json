@@ -1,0 +1,11 @@
+{
+  "name": "populous",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build-pages.mjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
