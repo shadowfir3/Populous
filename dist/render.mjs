@@ -1,6 +1,8 @@
-import {SIZE,rng} from './world.mjs';
+import {BIOMES,SIZE,rng} from './world.mjs';
 import {SPECIES} from './simulation.mjs';
 const tau=Math.PI*2;
+const fertilityFrames=new WeakMap();
+const fertilityOpacity=Uint8Array.from({length:256},(_,amount)=>amount===0?0:Math.min(128,49+amount*1.3));
 export function drawTerrain(canvas,world){
   const g=canvas.getContext('2d',{alpha:false});
   g.putImageData(new ImageData(world.rgba,SIZE,SIZE),0,0);
@@ -20,6 +22,31 @@ export function drawTerrain(canvas,world){
       g.fillStyle='rgba(75,87,50,.23)';g.fillRect(x,y,1,2);g.fillRect(x+2,y-1,1,2);
     }
   }
+}
+export function drawFertility(canvas,sim){
+  let frame=fertilityFrames.get(canvas);
+  if(frame?.sim===sim&&frame.tick===sim.tick)return;
+  const context=canvas.getContext('2d');
+  if(!frame){
+    const pixels=context.createImageData(SIZE,SIZE);
+    for(let i=0;i<pixels.data.length;i+=4){
+      pixels.data[i]=48;
+      pixels.data[i+1]=163;
+      pixels.data[i+2]=58;
+    }
+    frame={pixels};
+    fertilityFrames.set(canvas,frame);
+  }
+  const {data}=frame.pixels;
+  const {capacity,terrain}=sim.world;
+  const untouched=BIOMES.map((_,biome)=>sim.untouchedFertility(biome));
+  for(let p=0;p<capacity.length;p++){
+    data[p*4+3]=fertilityOpacity[Math.min(capacity[p],untouched[terrain[p]])];
+  }
+  for(const p of sim.patches.keys())data[p*4+3]=fertilityOpacity[sim.fertility(p)];
+  context.putImageData(frame.pixels,0,0);
+  frame.sim=sim;
+  frame.tick=sim.tick;
 }
 function labelPosition(world,kind,targetX,targetY,placed){
   let best=null, score=Infinity;

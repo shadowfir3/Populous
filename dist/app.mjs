@@ -1,12 +1,13 @@
 import {generateWorld,SIZE,BIOMES} from './world.mjs';
 import {Simulation,SPECIES} from './simulation.mjs';
 import {mark,icon,animalArt} from './art.mjs';
-import {drawTerrain,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
+import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
 const saveVersion=3;
 const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.v'+saveVersion;
-const defaults=()=>({paused:false,speed:1,life:true,terrain:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
+const defaults=()=>({paused:false,speed:1,life:true,terrain:true,fertility:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
+const mapLayerControls=[['terrainCheck','terrain'],['fertilityCheck','fertility'],['lifeCheck','life'],['labelCheck','labels']];
 let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,building=false;
 const newSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const waitFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
@@ -104,12 +105,14 @@ function refresh(){
   $('live').classList.toggle('idle',paused);$('live').lastElementChild.textContent=extinct?'Extinct':paused?'Paused':'Running';
   for(const b of document.querySelectorAll('[data-speed]')){const selected=+b.dataset.speed===settings.speed;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',selected);}
   $('master').setAttribute('aria-pressed',settings.life);
-  for(const [id,key] of [['terrainCheck','terrain'],['labelCheck','labels'],['lifeCheck','life']])$(id).checked=settings[key];
+  for(const [id,key] of mapLayerControls)$(id).checked=settings[key];
   for(const b of document.querySelectorAll('[data-species]')){
     const s=+b.dataset.species;$('count'+s).textContent=number.format(sim.counts[s]);b.setAttribute('aria-pressed',settings.visible[s]);
   }
   if(settings.view==='atlas'){
     $('terrain').hidden=!settings.terrain;$('labels').hidden=!settings.labels;
+    $('fertility').hidden=!settings.fertility;
+    if(settings.fertility)drawFertility($('fertility'),sim);
     drawAnimals($('dots'),sim,settings);sparkline($('spark'),sim.history,sim.tick);
   }else renderGraph();
 }
@@ -152,7 +155,7 @@ async function start(seed,meta){
 function closeLayers(){$('layerMenu').hidden=true;$('layersButton').setAttribute('aria-expanded','false');}
 $('layersButton').onclick=()=>{const menu=$('layerMenu');menu.hidden=!menu.hidden;$('layersButton').setAttribute('aria-expanded',!menu.hidden);};
 document.addEventListener('click',e=>{if(!e.target.closest('#layersButton,#layerMenu'))closeLayers();});
-for(const [id,key] of [['terrainCheck','terrain'],['lifeCheck','life'],['labelCheck','labels']]){
+for(const [id,key] of mapLayerControls){
   $(id).onchange=()=>{settings[key]=$(id).checked;refresh();saveMeta();};
 }
 $('master').onclick=()=>{settings.life=!settings.life;refresh();saveMeta();};

@@ -16,19 +16,39 @@ test('water stays below one fifth across seeds and the grid contains all seven b
     assert.ok(w.counts[WATER_BIOME]<=CELLS/5);assert.ok(w.counts.every(n=>n>0));
   }
 });
-test('fertility is lower in each biome and moisture still varies tile capacity',()=>{
+test('fertility starts at one per fertile tile, with seeded dot densities by biome',()=>{
   const ceilings=[12.75,58.875,64,34.875,14.25,68,60];
+  const expectedDensities=[.04,.65,1,.32,.08,1,1];
   const min=BIOMES.map(()=>Infinity),max=BIOMES.map(()=>0);
+  const fertile=BIOMES.map(()=>0);
+  const sim=empty();
   for(let p=0;p<CELLS;p++){
     const biome=world.terrain[p],food=world.capacity[p];
+    assert.equal(sim.fertility(p),food>0?1:0);
+    if(!food)continue;
+    fertile[biome]++;
     min[biome]=Math.min(min[biome],food);
     max[biome]=Math.max(max[biome],food);
   }
   for(const [biome,ceiling] of ceilings.entries()){
+    const density=fertile[biome]/world.counts[biome];
+    if(expectedDensities[biome]===1)assert.equal(density,1);
+    else assert.ok(Math.abs(density-expectedDensities[biome])<.015,BIOMES[biome].name);
     assert.ok(min[biome]>=Math.round(ceiling*.87),BIOMES[biome].name);
     assert.ok(max[biome]<=Math.round(ceiling),BIOMES[biome].name);
   }
   for(const biome of [2,5,WATER_BIOME])assert.ok(max[biome]>min[biome],BIOMES[biome].name);
+  assert.deepEqual(generateWorld(world.seed).capacity,world.capacity);
+});
+test('untouched fertile tiles recover from one, while the gaps between dots stay barren',()=>{
+  const sim=empty();
+  const barren=world.capacity.indexOf(0);
+  sim.tick=BIOMES[world.terrain[land]].recovery;
+  assert.equal(sim.fertility(land),2);
+  assert.equal(sim.fertility(barren),0);
+  sim.tick=1000;
+  assert.equal(sim.fertility(land),world.capacity[land]);
+  assert.equal(sim.fertility(barren),0);
 });
 test('both habitats have eight groups with a shared human apex and an eight-level food chain',()=>{
   for(const habitat of ['land','water']){
@@ -83,6 +103,7 @@ test('humans hunt in both habitats and feed before the sharks and lions they can
 });
 test('end-of-tick predation follows the food chain and habitat-specific grazing consumes fertility',()=>{
   const sim=empty();
+  sim.tick=1000;
   const [copepod,lanternfish,squid,toothfish]=['copepod','lanternfish','squid','toothfish'].map(species);
   for(const s of [copepod,lanternfish,squid,toothfish])sim.spawn(s,water);
   for(const a of sim.animals)a.saturation=30;
@@ -123,6 +144,7 @@ test('a hungry grazer favors a richer, unoccupied neighbor inside its habitat',(
   capacity[occupied]=76;
   capacity[richer]=48;
   const sim=empty({...world,terrain,capacity});
+  sim.tick=240;
   const gazelle=species('gazelle');
   sim.spawn(gazelle,land);
   sim.spawn(gazelle,occupied);

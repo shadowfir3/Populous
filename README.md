@@ -6,7 +6,7 @@ Populous simulates eight animal groups in each habitat, with one human populatio
 
 From the repository root, run `python3 -m http.server 3000` and open [Populous on localhost](http://localhost:3000). All simulation, rendering, and storage run in the browser.
 
-The atlas has terrain, label, and lifeform overlays, a per-species census, and a separate population graph. Use the time controls to pause or advance at 1×, 2×, or 4×. New world replaces the current session after confirmation.
+The atlas has terrain, fertility, label, and lifeform overlays, a per-species census, and a separate population graph. The green fertility layer is visible by default and can be toggled in **Layers**. Brighter green indicates more food. Use the time controls to pause or advance at 1×, 2×, or 4×. New world replaces the current session after confirmation.
 
 ## GitHub Pages and iOS
 
@@ -18,7 +18,7 @@ On iPhone or iPad, open Populous in Safari, tap **Share → Add to Home Screen**
 
 On land, deer, rabbits, and buffalo graze plants and are hunted by foxes, wild dogs, hyenas, and lions. One eight-level route through the water food web runs from algae to plankton, small fish, medium fish, squid, large fish, sharks, and humans. Humans can hunt in either habitat. The census shows each group’s food and its highest level in the web.
 
-Each animal moves at its species' speed. Hungry predators seek prey, and breeding-ready animals seek a nearby mate. Fertility represents plants on land and algae in water. When a hungry grazer’s current tile falls short of a full meal, it favors a richer neighboring tile in its habitat. Base fertility is 37.5% of its original value, with caps of 64 in Grassland, 68 in Jungle, and 60 in Water before applying local moisture. Positive fertility recovers at a biome-specific rate up to each tile’s capacity. A depleted cell stays barren.
+Each animal moves at its species' speed. Hungry predators seek prey, and breeding-ready animals seek a nearby mate. Fertility represents plants on land and algae in water. Grassland, Jungle, and Water start with one unit per tile. The other biomes start with one unit per fertile dot, with the sparsest dots in Desert and Polar ice. Hungry grazers favor richer neighboring tiles when their current tile falls short of a meal. Positive fertility grows at a biome-specific rate up to each tile’s capacity, which depends on local moisture. A depleted cell stays barren.
 
 A tick resolves feeding from the top of each food chain before neighboring pairs reproduce. A crowded birth can push older or less reproductive animals along a line into available habitat. An empty world stops ticking.
 

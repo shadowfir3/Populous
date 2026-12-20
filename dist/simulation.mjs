@@ -151,11 +151,17 @@ export class Simulation {
     }
     if(!this.history.levels.length)this.history.add(this.tick,this.counts);
   }
+  untouchedFertility(biome){
+    return 1+Math.floor(this.tick/BIOMES[biome].recovery);
+  }
   fertility(p){
+    const capacity=this.world.capacity[p];
+    if(!capacity)return 0;
+    const biome=this.world.terrain[p];
     const patch=this.patches.get(p);
-    if(!patch) return this.world.capacity[p];
+    if(!patch) return Math.min(capacity,this.untouchedFertility(biome));
     if(patch[0]===0) return 0;
-    return Math.min(this.world.capacity[p],patch[0]+Math.floor((this.tick-patch[1])/BIOMES[this.world.terrain[p]].recovery));
+    return Math.min(capacity,patch[0]+Math.floor((this.tick-patch[1])/BIOMES[biome].recovery));
   }
   nearest(a,species,radius,eligible=()=>true) {
     const ax=a.pos%SIZE, ay=Math.floor(a.pos/SIZE), bx=Math.floor(ax/bucketWidth), by=Math.floor(ay/bucketWidth);

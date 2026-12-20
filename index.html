@@ -137,8 +137,8 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
  <div class="dashboard" id="dashboard">
   <section class="mapcard panel" id="mapcard" aria-label="World map">
    <div class="panelhead"><div class="titlegroup"><i data-icon="atlas"></i><h2>Biome map</h2></div><div class="maptools"><button id="layersButton" aria-expanded="false"><i data-icon="layers"></i>Layers<i data-icon="chevron"></i></button><span></span><button id="expand" class="iconbtn" title="Expand map" aria-label="Expand map"><i data-icon="expand"></i></button></div></div>
-   <div id="layerMenu" class="layerMenu" hidden><h3>Map layers</h3><label>Biome terrain<input id="terrainCheck" type="checkbox" checked></label><label>Lifeforms<input id="lifeCheck" type="checkbox" checked></label><label>Map labels<input id="labelCheck" type="checkbox" checked></label></div>
-   <div class="atlasframe"><div class="canvaswrap" id="canvaswrap"><canvas id="terrain" width="1080" height="1080" aria-label="Generated biome terrain"></canvas><canvas id="dots" width="1080" height="1080" aria-label="Living species on the map"></canvas><canvas id="labels" width="1080" height="1080" aria-label="Atlas labels and map scale"></canvas><div class="loading" id="loading">Generating terrain…</div><div class="inspect" id="inspect" hidden></div></div></div>
+   <div id="layerMenu" class="layerMenu" hidden><h3>Map layers</h3><label>Biome terrain<input id="terrainCheck" type="checkbox" checked></label><label>Fertility<input id="fertilityCheck" type="checkbox" checked></label><label>Lifeforms<input id="lifeCheck" type="checkbox" checked></label><label>Map labels<input id="labelCheck" type="checkbox" checked></label></div>
+   <div class="atlasframe"><div class="canvaswrap" id="canvaswrap"><canvas id="terrain" width="1080" height="1080" aria-label="Generated biome terrain"></canvas><canvas id="fertility" width="1080" height="1080" aria-label="Current soil and water fertility"></canvas><canvas id="dots" width="1080" height="1080" aria-label="Living species on the map"></canvas><canvas id="labels" width="1080" height="1080" aria-label="Atlas labels and map scale"></canvas><div class="loading" id="loading">Generating terrain…</div><div class="inspect" id="inspect" hidden></div></div></div>
    <div class="mapfoot"><span><i data-icon="grid"></i>1,080 × 1,080 px</span><span>10 km² per cell</span></div>
   </section>
   <aside>
@@ -163,13 +163,13 @@ var CELLS = SIZE * SIZE;
 var WATER_BIOME = 6;
 var FERTILITY_FACTOR = 0.375;
 var BIOMES = [
-  { name: "Polar ice", color: "#e4e9db", capacity: 34, recovery: 24 },
-  { name: "Boreal forest", color: "#77977c", capacity: 157, recovery: 5 },
-  { name: "Grassland", color: "#a7b97c", capacity: 202, recovery: 3, fertilityCap: 64 },
-  { name: "Steppe", color: "#c3b576", capacity: 93, recovery: 9 },
-  { name: "Desert", color: "#d9b77c", capacity: 38, recovery: 18 },
-  { name: "Jungle", color: "#548367", capacity: 244, recovery: 2, fertilityCap: 68 },
-  { name: "Water", color: "#76a7a6", capacity: 191, recovery: 4, fertilityCap: 60 }
+  { name: "Polar ice", color: "#e4e9db", capacity: 34, recovery: 24, fertilityDensity: 0.04 },
+  { name: "Boreal forest", color: "#77977c", capacity: 157, recovery: 5, fertilityDensity: 0.65 },
+  { name: "Grassland", color: "#a7b97c", capacity: 202, recovery: 3, fertilityCap: 64, fertilityDensity: 1 },
+  { name: "Steppe", color: "#c3b576", capacity: 93, recovery: 9, fertilityDensity: 0.32 },
+  { name: "Desert", color: "#d9b77c", capacity: 38, recovery: 18, fertilityDensity: 0.08 },
+  { name: "Jungle", color: "#548367", capacity: 244, recovery: 2, fertilityCap: 68, fertilityDensity: 1 },
+  { name: "Water", color: "#76a7a6", capacity: 191, recovery: 4, fertilityCap: 60, fertilityDensity: 1 }
 ];
 var baseFertility = BIOMES.map(({ capacity, fertilityCap = Infinity }) => Math.min(capacity * FERTILITY_FACTOR, fertilityCap));
 function rng(seed) {
@@ -197,6 +197,7 @@ function noiseSource(random) {
 }
 function generateWorld(seed) {
   const random = rng(seed), noise = noiseSource(random);
+  const fertilityRandom = rng(seed ^ 41738);
   const elevation = new Uint16Array(CELLS), relief = new Float32Array(CELLS);
   const wetness = new Uint8Array(CELLS), climate = new Uint8Array(CELLS);
   const histogram = new Uint32Array(4096);
@@ -233,7 +234,9 @@ function generateWorld(seed) {
       terrain[p] = kind;
       counts[kind]++;
       temperature[p] = Math.round(-19 + 53 * c - 9 * (e / 4095 - 0.45));
-      capacity[p] = Math.round(baseFertility[kind] * (0.87 + 0.13 * wet));
+      if (fertilityRandom.next() < BIOMES[kind].fertilityDensity) {
+        capacity[p] = Math.round(baseFertility[kind] * (0.87 + 0.13 * wet));
+      }
       const grain = (random.next() - 0.5) * 12;
       const slope = relief[p] - relief[Math.max(0, p - (x > 0 ? 1 : 0) - (y > 0 ? SIZE : 0))];
       const ridge = relief[p] - e / 4095 * 138;
@@ -635,11 +638,17 @@ var Simulation = class {
     }
     if (!this.history.levels.length) this.history.add(this.tick, this.counts);
   }
+  untouchedFertility(biome) {
+    return 1 + Math.floor(this.tick / BIOMES[biome].recovery);
+  }
   fertility(p) {
+    const capacity = this.world.capacity[p];
+    if (!capacity) return 0;
+    const biome = this.world.terrain[p];
     const patch = this.patches.get(p);
-    if (!patch) return this.world.capacity[p];
+    if (!patch) return Math.min(capacity, this.untouchedFertility(biome));
     if (patch[0] === 0) return 0;
-    return Math.min(this.world.capacity[p], patch[0] + Math.floor((this.tick - patch[1]) / BIOMES[this.world.terrain[p]].recovery));
+    return Math.min(capacity, patch[0] + Math.floor((this.tick - patch[1]) / BIOMES[biome].recovery));
   }
   nearest(a, species, radius, eligible = () => true) {
     const ax = a.pos % SIZE, ay = Math.floor(a.pos / SIZE), bx = Math.floor(ax / bucketWidth), by = Math.floor(ay / bucketWidth);
@@ -1035,6 +1044,8 @@ function animalArt(id, color) {
 
 // dist/render.mjs
 var tau = Math.PI * 2;
+var fertilityFrames = /* @__PURE__ */ new WeakMap();
+var fertilityOpacity = Uint8Array.from({ length: 256 }, (_, amount) => amount === 0 ? 0 : Math.min(128, 49 + amount * 1.3));
 function drawTerrain(canvas, world2) {
   const g = canvas.getContext("2d", { alpha: false });
   g.putImageData(new ImageData(world2.rgba, SIZE, SIZE), 0, 0);
@@ -1064,6 +1075,31 @@ function drawTerrain(canvas, world2) {
       g.fillRect(x + 2, y - 1, 1, 2);
     }
   }
+}
+function drawFertility(canvas, sim2) {
+  let frame = fertilityFrames.get(canvas);
+  if (frame?.sim === sim2 && frame.tick === sim2.tick) return;
+  const context = canvas.getContext("2d");
+  if (!frame) {
+    const pixels = context.createImageData(SIZE, SIZE);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      pixels.data[i] = 48;
+      pixels.data[i + 1] = 163;
+      pixels.data[i + 2] = 58;
+    }
+    frame = { pixels };
+    fertilityFrames.set(canvas, frame);
+  }
+  const { data } = frame.pixels;
+  const { capacity, terrain } = sim2.world;
+  const untouched = BIOMES.map((_, biome) => sim2.untouchedFertility(biome));
+  for (let p = 0; p < capacity.length; p++) {
+    data[p * 4 + 3] = fertilityOpacity[Math.min(capacity[p], untouched[terrain[p]])];
+  }
+  for (const p of sim2.patches.keys()) data[p * 4 + 3] = fertilityOpacity[sim2.fertility(p)];
+  context.putImageData(frame.pixels, 0, 0);
+  frame.sim = sim2;
+  frame.tick = sim2.tick;
 }
 function labelPosition(world2, kind, targetX, targetY, placed) {
   let best = null, score = Infinity;
@@ -1278,7 +1314,8 @@ var number = new Intl.NumberFormat();
 var saveVersion = 3;
 var metaKey = "populous.session.v" + saveVersion;
 var snapshotKey = "populous.checkpoint.v" + saveVersion;
-var defaults = () => ({ paused: false, speed: 1, life: true, terrain: true, labels: true, visible: SPECIES.map(() => true), series: SPECIES.map(() => true), view: "atlas", scale: 1, fit: true });
+var defaults = () => ({ paused: false, speed: 1, life: true, terrain: true, fertility: true, labels: true, visible: SPECIES.map(() => true), series: SPECIES.map(() => true), view: "atlas", scale: 1, fit: true });
+var mapLayerControls = [["terrainCheck", "terrain"], ["fertilityCheck", "fertility"], ["lifeCheck", "life"], ["labelCheck", "labels"]];
 var world;
 var sim;
 var settings = defaults();
@@ -1431,7 +1468,7 @@ function refresh() {
     b.setAttribute("aria-pressed", selected);
   }
   $("master").setAttribute("aria-pressed", settings.life);
-  for (const [id, key] of [["terrainCheck", "terrain"], ["labelCheck", "labels"], ["lifeCheck", "life"]]) $(id).checked = settings[key];
+  for (const [id, key] of mapLayerControls) $(id).checked = settings[key];
   for (const b of document.querySelectorAll("[data-species]")) {
     const s = +b.dataset.species;
     $("count" + s).textContent = number.format(sim.counts[s]);
@@ -1440,6 +1477,8 @@ function refresh() {
   if (settings.view === "atlas") {
     $("terrain").hidden = !settings.terrain;
     $("labels").hidden = !settings.labels;
+    $("fertility").hidden = !settings.fertility;
+    if (settings.fertility) drawFertility($("fertility"), sim);
     drawAnimals($("dots"), sim, settings);
     sparkline($("spark"), sim.history, sim.tick);
   } else renderGraph();
@@ -1514,7 +1553,7 @@ $("layersButton").onclick = () => {
 document.addEventListener("click", (e) => {
   if (!e.target.closest("#layersButton,#layerMenu")) closeLayers();
 });
-for (const [id, key] of [["terrainCheck", "terrain"], ["lifeCheck", "life"], ["labelCheck", "labels"]]) {
+for (const [id, key] of mapLayerControls) {
   $(id).onchange = () => {
     settings[key] = $(id).checked;
     refresh();

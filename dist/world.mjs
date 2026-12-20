@@ -3,13 +3,13 @@ export const CELLS = SIZE * SIZE;
 export const WATER_BIOME = 6;
 const FERTILITY_FACTOR = .375;
 export const BIOMES = [
-  {name:'Polar ice', color:'#e4e9db', capacity:34, recovery:24},
-  {name:'Boreal forest', color:'#77977c', capacity:157, recovery:5},
-  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3, fertilityCap:64},
-  {name:'Steppe', color:'#c3b576', capacity:93, recovery:9},
-  {name:'Desert', color:'#d9b77c', capacity:38, recovery:18},
-  {name:'Jungle', color:'#548367', capacity:244, recovery:2, fertilityCap:68},
-  {name:'Water', color:'#76a7a6', capacity:191, recovery:4, fertilityCap:60}
+  {name:'Polar ice', color:'#e4e9db', capacity:34, recovery:24, fertilityDensity:.04},
+  {name:'Boreal forest', color:'#77977c', capacity:157, recovery:5, fertilityDensity:.65},
+  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3, fertilityCap:64, fertilityDensity:1},
+  {name:'Steppe', color:'#c3b576', capacity:93, recovery:9, fertilityDensity:.32},
+  {name:'Desert', color:'#d9b77c', capacity:38, recovery:18, fertilityDensity:.08},
+  {name:'Jungle', color:'#548367', capacity:244, recovery:2, fertilityCap:68, fertilityDensity:1},
+  {name:'Water', color:'#76a7a6', capacity:191, recovery:4, fertilityCap:60, fertilityDensity:1}
 ];
 const baseFertility=BIOMES.map(({capacity,fertilityCap=Infinity})=>Math.min(capacity*FERTILITY_FACTOR,fertilityCap));
 export function rng(seed) {
@@ -37,6 +37,7 @@ function noiseSource(random) {
 }
 export function generateWorld(seed) {
   const random=rng(seed), noise=noiseSource(random);
+  const fertilityRandom=rng(seed^41738);
   const elevation=new Uint16Array(CELLS), relief=new Float32Array(CELLS);
   const wetness=new Uint8Array(CELLS), climate=new Uint8Array(CELLS);
   const histogram=new Uint32Array(4096);
@@ -72,7 +73,9 @@ export function generateWorld(seed) {
       const kind=e<level?WATER_BIOME:c<.13?0:c<.32?1:c<.53?2:c<.69?(wet>.58?2:3):c<.88?(wet>.53?5:4):(wet<.33?4:5);
       terrain[p]=kind; counts[kind]++;
       temperature[p]=Math.round(-19+53*c-9*(e/4095-.45));
-      capacity[p]=Math.round(baseFertility[kind]*(.87+.13*wet));
+      if(fertilityRandom.next()<BIOMES[kind].fertilityDensity){
+        capacity[p]=Math.round(baseFertility[kind]*(.87+.13*wet));
+      }
       const grain=(random.next()-.5)*12;
       const slope=relief[p]-relief[Math.max(0,p-(x>0?1:0)-(y>0?SIZE:0))];
       const ridge=relief[p]-e/4095*138;
