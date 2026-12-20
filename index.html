@@ -33,7 +33,10 @@ i[data-icon],#mark{display:inline-flex;align-items:center;justify-content:center
 nav{display:flex;align-items:center;gap:8px}
 nav button{padding:10px 16px;font-size:.89rem;color:#616a62;border-radius:6px}
 nav .nav-active{background:#e7ecdf;color:#2e4b35}
-.saveStatus{margin-left:auto;white-space:nowrap;color:#73796f;font-size:.8rem;display:flex;align-items:center;gap:8px}
+.sessionActions{display:flex;align-items:center;gap:8px;margin-left:auto}
+.install{padding:10px 8px;min-height:44px;color:#36563e;border-radius:6px}
+.install:hover{background:#e7ecdf}
+.saveStatus{white-space:nowrap;color:#73796f;font-size:.8rem;display:flex;align-items:center;gap:8px}
 .saveStatus svg{width:14px}
 .pageheading{display:flex;align-items:center;justify-content:space-between;margin:26px 0 23px;gap:16px}
 .kicker,.overline,.grouptitle,.tick,.live,.mapfoot,.timeline,.charttools{font-family:var(--mono)}
@@ -129,7 +132,7 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
 <header class="masthead"><div class="mastinner">
  <div class="brand"><span id="mark"></span><div><b>Populous</b><small>Ecosystem simulator</small></div></div>
  <nav aria-label="Simulation views"><button id="atlasTab" class="nav-active" aria-current="page"><i data-icon="atlas"></i>World atlas</button><button id="graphTab"><i data-icon="graph"></i>Population graph</button></nav>
- <span id="saveStatus" class="saveStatus"><i data-icon="save"></i><span>Local session</span></span>
+ <div class="sessionActions"><button id="installApp" class="install" aria-haspopup="dialog" hidden>Install</button><span id="saveStatus" class="saveStatus"><i data-icon="save"></i><span>Local session</span></span></div>
 </div></header>
 <main>
  <div class="pageheading"><div><div class="kicker"><span class="rule"></span><span id="seed">World seed</span></div><h1 id="pageTitle">World atlas</h1></div>
@@ -155,6 +158,7 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
  <div class="graphbottom"><div id="graphLegend"></div><label class="timeline">History position<input type="range" id="timeline" min="0" value="0" max="0"></label></div>
  </section>
 </main>
+<dialog id="installDialog" aria-labelledby="installTitle"><div class="dialogbody"><h2 id="installTitle">Add Populous to your Home Screen</h2><p>In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p><form method="dialog" class="dialogbuttons"><button class="pause" autofocus>Done</button></form></div></dialog>
 <dialog id="resetDialog"><div class="dialogbody"><span class="dialogicon"><i data-icon="reset"></i></span><h2>Generate a new world?</h2><p>This replaces the current map, lifeforms, and population history saved in this browser.</p><div class="dialogbuttons"><button class="button" id="cancelReset">Cancel</button><button class="pause" id="confirmReset">Generate world</button></div></div></dialog>
 <script type="module">
 // dist/world.mjs
@@ -350,6 +354,7 @@ var roster = [
     singular: "Lion",
     habitat: "land",
     color: "#bc562f",
+    apex: true,
     speed: 1.55,
     breed: 325,
     hunger: 0.16,
@@ -454,6 +459,7 @@ var roster = [
     singular: "Shark",
     habitat: "water",
     color: "#3c5371",
+    apex: true,
     speed: 1.82,
     breed: 375,
     hunger: 0.045,
@@ -467,6 +473,7 @@ var roster = [
     singular: "Human",
     habitat: "both",
     color: "#703e57",
+    apex: true,
     speed: 1.55,
     breed: 430,
     hunger: 0.037,
@@ -476,14 +483,16 @@ var roster = [
   }
 ];
 var speciesIndex = new Map(roster.map(({ id }, index) => [id, index]));
+var preySearchRadius = { land: 64, water: 50, both: 64 };
+var longRangeHunger = 36;
 var SPECIES = [];
 for (const spec of roster) {
   const prey = spec.prey.map((id) => speciesIndex.get(id));
   const level = prey.length ? 1 + Math.max(...prey.map((index) => SPECIES[index].level)) : 2;
-  SPECIES.push({ ...spec, prey, level });
+  const starvationGrace = 2 * (level - 2);
+  SPECIES.push({ ...spec, prey, level, starvationGrace });
 }
 var feedingOrder = SPECIES.map((_, index) => index).reverse();
-var preySearchRadius = { land: 64, water: 50, both: 64 };
 var dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 function offset(p, dx, dy) {
   const x = p % SIZE + dx, y = Math.floor(p / SIZE) + dy;
@@ -495,8 +504,8 @@ function fits(species, biome) {
 }
 var lifeform = class {
   #reproductionState;
-  constructor(id, species, pos, age, health, saturation, cycle) {
-    Object.assign(this, { id, species, pos, age, health, saturation });
+  constructor(id, species, pos, age, health, saturation, cycle, starvationTicks = 0) {
+    Object.assign(this, { id, species, pos, age, health, saturation, starvationTicks });
     this.#reproductionState = cycle;
   }
   get name() {
@@ -526,8 +535,16 @@ var lifeform = class {
   get vigor() {
     return (this.ready ? 150 : 0) + this.health - this.age / SPECIES[this.species].life * 100;
   }
+  loseHealthIfStarving() {
+    if (this.saturation > 0) {
+      this.starvationTicks = 0;
+      if (this.saturation > 55) this.health = Math.min(100, this.health + 1);
+    } else if (++this.starvationTicks > SPECIES[this.species].starvationGrace) {
+      this.health -= 3;
+    }
+  }
   save() {
-    return [this.id, this.species, this.pos, this.age, this.health, this.saturation, this.#reproductionState];
+    return [this.id, this.species, this.pos, this.age, this.health, this.saturation, this.#reproductionState, this.starvationTicks];
   }
 };
 var bucketWidth = 24;
@@ -652,21 +669,28 @@ var Simulation = class {
   }
   nearest(a, species, radius, eligible = () => true) {
     const ax = a.pos % SIZE, ay = Math.floor(a.pos / SIZE), bx = Math.floor(ax / bucketWidth), by = Math.floor(ay / bucketWidth);
-    let best = null, distance = radius * radius + 1;
+    let best = null, distance = radius * radius;
     const reach = Math.ceil(radius / bucketWidth);
+    const minX = Math.max(0, bx - reach), maxX = Math.min(columns - 1, bx + reach);
+    const minY = Math.max(0, by - reach), maxY = Math.min(columns - 1, by + reach);
+    const bucketCount = (maxX - minX + 1) * (maxY - minY + 1);
+    const consider = (b) => {
+      if (a === b) return;
+      const dx = b.pos % SIZE - ax, dy = Math.floor(b.pos / SIZE) - ay, d = dx * dx + dy * dy;
+      if (d > distance || d === distance && best && b.id >= best.id) return;
+      if (!eligible(b) || !fits(a.species, this.world.terrain[b.pos])) return;
+      best = b;
+      distance = d;
+    };
     for (const s of species) {
-      for (let y = Math.max(0, by - reach); y <= Math.min(columns - 1, by + reach); y++) {
-        for (let x = Math.max(0, bx - reach); x <= Math.min(columns - 1, bx + reach); x++) {
+      if (this.cells[s].size <= bucketCount) {
+        for (const b of this.cells[s].values()) consider(b);
+        continue;
+      }
+      for (let y = minY; y <= maxY; y++) {
+        for (let x = minX; x <= maxX; x++) {
           const group = this.buckets[s].get(y * columns + x);
-          if (!group) continue;
-          for (const b of group) {
-            if (a === b || !eligible(b) || !fits(a.species, this.world.terrain[b.pos])) continue;
-            const dx = b.pos % SIZE - ax, dy = Math.floor(b.pos / SIZE) - ay, d = dx * dx + dy * dy;
-            if (d < distance || d === distance && best && b.id < best.id) {
-              best = b;
-              distance = d;
-            }
-          }
+          if (group) for (const b of group) consider(b);
         }
       }
     }
@@ -691,7 +715,11 @@ var Simulation = class {
     const spec = SPECIES[a.species], hungry = a.saturation < 72;
     const forage = hungry && !spec.prey.length;
     let target;
-    if (hungry && spec.prey.length) target = this.nearest(a, spec.prey, preySearchRadius[spec.habitat]);
+    if (hungry && spec.prey.length) {
+      const localRadius = preySearchRadius[spec.habitat];
+      const radius = spec.apex && a.saturation < longRangeHunger ? localRadius * 8 : localRadius;
+      target = this.nearest(a, spec.prey, radius);
+    }
     if (!target && a.ready) target = this.nearest(a, [a.species], 25, (b) => b.ready);
     let steps = Math.floor(a.movementSpeed + this.random.next());
     while (steps-- > 0) {
@@ -786,8 +814,7 @@ var Simulation = class {
     for (const s of feedingOrder) {
       for (const a of this.cells[s].values()) {
         this.feed(a);
-        if (a.saturation === 0) a.health -= 3;
-        else if (a.saturation > 55) a.health = Math.min(100, a.health + 1);
+        a.loseHealthIfStarving();
         if (a.health <= 0 || a.age >= SPECIES[s].life) this.remove(a);
       }
     }
@@ -1390,6 +1417,9 @@ function speciesDiet(spec) {
 function initializeUI() {
   $("mark").innerHTML = mark;
   for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  $("installApp").hidden = !(ios && !installed && window.isSecureContext && document.querySelector("link[rel=manifest]"));
   for (const [group, habitat, glyph] of [["Land", "land", "land"], ["Water", "water", "water"], ["Land & water", "both", "people"]]) {
     const h = document.createElement("div");
     h.className = "grouptitle";
@@ -1490,7 +1520,7 @@ function stopTimer() {
 }
 function schedule() {
   stopTimer();
-  if (!sim || building || settings.paused || !sim.animals.length || $("resetDialog").open || document.hidden) return;
+  if (!sim || building || settings.paused || !sim.animals.length || $("resetDialog").open || $("installDialog").open || document.hidden) return;
   const max = settings.speed === "max";
   timer = setTimeout(() => {
     const deadline = performance.now() + 8;
@@ -1595,6 +1625,11 @@ $("atlasTab").onclick = () => {
 $("graphTab").onclick = () => {
   if (!building) setView("graph");
 };
+$("installApp").onclick = () => {
+  stopTimer();
+  $("installDialog").showModal();
+};
+$("installDialog").addEventListener("close", schedule);
 $("newWorld").onclick = () => {
   if (building) return;
   stopTimer();

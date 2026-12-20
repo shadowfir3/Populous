@@ -59,6 +59,10 @@ function speciesDiet(spec){
 function initializeUI(){
   $('mark').innerHTML=mark;
   for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||
+    (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  $('installApp').hidden=!(ios&&!installed&&window.isSecureContext&&document.querySelector('link[rel=manifest]'));
   for(const [group,habitat,glyph] of [['Land','land','land'],['Water','water','water'],['Land & water','both','people']]){
     const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(glyph)+'</i>'+group;$('groups').append(h);
     for(const [s,spec] of SPECIES.entries()){
@@ -120,7 +124,7 @@ function refresh(){
 function stopTimer(){clearTimeout(timer);timer=null;}
 function schedule(){
   stopTimer();
-  if(!sim || building || settings.paused || !sim.animals.length || $('resetDialog').open || document.hidden)return;
+  if(!sim || building || settings.paused || !sim.animals.length || $('resetDialog').open || $('installDialog').open || document.hidden)return;
   const max=settings.speed==='max';
   timer=setTimeout(()=>{
     // At Max speed, run a short burst of complete ticks before yielding to the browser.
@@ -181,6 +185,8 @@ for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{
   refresh();saveMeta();schedule();
 };
 $('atlasTab').onclick=()=>{if(!building)setView('atlas');};$('graphTab').onclick=()=>{if(!building)setView('graph');};
+$('installApp').onclick=()=>{stopTimer();$('installDialog').showModal();};
+$('installDialog').addEventListener('close',schedule);
 $('newWorld').onclick=()=>{if(building)return;stopTimer();$('resetDialog').showModal();};
 $('cancelReset').onclick=()=>$('resetDialog').close();
 $('resetDialog').addEventListener('close',schedule);

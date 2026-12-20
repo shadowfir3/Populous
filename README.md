@@ -12,7 +12,7 @@ The atlas has terrain, fertility, label, and lifeform overlays, a per-species ce
 
 GitHub Pages serves the root of `feature/earth-food-webs`. The checked-in `index.html` embeds the JavaScript and CSS. Changes to `dist/` can be bundled into the root page by running `npm ci` and `npm run build`, then committing the generated `index.html`. The site runs directly from the published files. [Open Populous](https://shadowfir3.github.io/Populous/)
 
-On iPhone or iPad, open Populous in Safari, tap **Share → Add to Home Screen**, enable **Open as Web App** if shown, and tap **Add**. Launch the Home Screen app once while online to cache it for offline use. The app saves the simulation on the device.
+On iPhone or iPad, open Populous in Safari. The **Install** button shows the Home Screen steps. Tap **Share → Add to Home Screen**, enable **Open as Web App** if shown, and tap **Add**. Launch the Home Screen app once while online to cache it for offline use. The app saves the simulation on the device.
 
 ## Simulation
 
@@ -21,6 +21,8 @@ On land, deer, rabbits, and buffalo graze plants and are hunted by foxes, wild d
 Each animal moves at its species' speed. Hungry predators seek prey, and breeding-ready animals seek a nearby mate. Fertility represents plants on land and algae in water. Grassland, Jungle, and Water start with one unit per tile. The other biomes start with one unit per fertile dot, with the sparsest dots in Desert and Polar ice. Hungry grazers favor richer neighboring tiles when their current tile falls short of a meal. Positive fertility grows at a biome-specific rate up to each tile’s capacity, which depends on local moisture. A depleted cell stays barren.
 
 A tick resolves feeding from the top of each food chain before neighboring pairs reproduce. A crowded birth can push older or less reproductive animals along a line into available habitat. An empty world stops ticking.
+
+Predators get two extra ticks without food per level above the grazers before losing health. For example, sharks have 10 ticks of grace and humans have 12. When lions, sharks, and humans run low on food, they search for prey up to eight times farther than their usual habitat range.
 
 The browser saves the seed, tick, display settings, and periodic checkpoints in local storage. A checkpoint records animals, random generator state, fertility changes, and population history. Reopening the same origin restores the checkpoint and replays the remaining ticks. Local history retains individual recent ticks and uses progressively coarser samples for older periods.
 

@@ -10,7 +10,7 @@
 <header class="masthead"><div class="mastinner">
  <div class="brand"><span id="mark"></span><div><b>Populous</b><small>Ecosystem simulator</small></div></div>
  <nav aria-label="Simulation views"><button id="atlasTab" class="nav-active" aria-current="page"><i data-icon="atlas"></i>World atlas</button><button id="graphTab"><i data-icon="graph"></i>Population graph</button></nav>
- <span id="saveStatus" class="saveStatus"><i data-icon="save"></i><span>Local session</span></span>
+ <div class="sessionActions"><button id="installApp" class="install" aria-haspopup="dialog" hidden>Install</button><span id="saveStatus" class="saveStatus"><i data-icon="save"></i><span>Local session</span></span></div>
 </div></header>
 <main>
  <div class="pageheading"><div><div class="kicker"><span class="rule"></span><span id="seed">World seed</span></div><h1 id="pageTitle">World atlas</h1></div>
@@ -36,6 +36,7 @@
  <div class="graphbottom"><div id="graphLegend"></div><label class="timeline">History position<input type="range" id="timeline" min="0" value="0" max="0"></label></div>
  </section>
 </main>
+<dialog id="installDialog" aria-labelledby="installTitle"><div class="dialogbody"><h2 id="installTitle">Add Populous to your Home Screen</h2><p>In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p><form method="dialog" class="dialogbuttons"><button class="pause" autofocus>Done</button></form></div></dialog>
 <dialog id="resetDialog"><div class="dialogbody"><span class="dialogicon"><i data-icon="reset"></i></span><h2>Generate a new world?</h2><p>This replaces the current map, lifeforms, and population history saved in this browser.</p><div class="dialogbuttons"><button class="button" id="cancelReset">Cancel</button><button class="pause" id="confirmReset">Generate world</button></div></div></dialog>
 <script type="module" src="app.mjs"></script>
 </body></html>

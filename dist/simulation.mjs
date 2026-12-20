@@ -12,7 +12,7 @@ const roster = [
     speed:1.56,breed:270,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
   {id:'hyena',name:'Hyenas',singular:'Hyena',habitat:'land',color:'#b46572',
     speed:1.47,breed:288,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
-  {id:'lion',name:'Lions',singular:'Lion',habitat:'land',color:'#bc562f',
+  {id:'lion',name:'Lions',singular:'Lion',habitat:'land',color:'#bc562f',apex:true,
     speed:1.55,breed:325,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
   {id:'copepod',name:'Plankton',singular:'Plankton',habitat:'water',color:'#348a86',
     speed:.58,breed:250,hunger:.74,life:580,initial:445,prey:[]},
@@ -28,20 +28,22 @@ const roster = [
     speed:1.87,breed:335,hunger:.075,life:1490,initial:30,prey:['silverfish','squid']},
   {id:'fox',name:'Foxes',singular:'Fox',habitat:'land',color:'#b97458',
     speed:1.38,breed:275,hunger:.12,life:1200,initial:35,prey:['oribi','gazelle']},
-  {id:'shark',name:'Sharks',singular:'Shark',habitat:'water',color:'#3c5371',
+  {id:'shark',name:'Sharks',singular:'Shark',habitat:'water',color:'#3c5371',apex:true,
     speed:1.82,breed:375,hunger:.045,life:1510,initial:16,prey:['toothfish','squid']},
-  {id:'human',name:'Humans',singular:'Human',habitat:'both',color:'#703e57',
+  {id:'human',name:'Humans',singular:'Human',habitat:'both',color:'#703e57',apex:true,
     speed:1.55,breed:430,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
 ];
 const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
+const preySearchRadius={land:64,water:50,both:64};
+const longRangeHunger=36;
 export const SPECIES=[];
 for(const spec of roster){
   const prey=spec.prey.map(id=>speciesIndex.get(id));
   const level=prey.length?1+Math.max(...prey.map(index=>SPECIES[index].level)):2;
-  SPECIES.push({...spec,prey,level});
+  const starvationGrace=2*(level-2);
+  SPECIES.push({...spec,prey,level,starvationGrace});
 }
 const feedingOrder=SPECIES.map((_,index)=>index).reverse();
-const preySearchRadius={land:64,water:50,both:64};
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 function offset(p,dx,dy) {
   const x=p%SIZE+dx, y=Math.floor(p/SIZE)+dy;
@@ -53,8 +55,8 @@ function fits(species,biome) {
 }
 export class lifeform {
   #reproductionState;
-  constructor(id,species,pos,age,health,saturation,cycle) {
-    Object.assign(this,{id,species,pos,age,health,saturation});
+  constructor(id,species,pos,age,health,saturation,cycle,starvationTicks=0) {
+    Object.assign(this,{id,species,pos,age,health,saturation,starvationTicks});
     this.#reproductionState=cycle;
   }
   get name(){return SPECIES[this.species].singular+' '+this.id;}
@@ -65,7 +67,15 @@ export class lifeform {
   advance(){this.#reproductionState=Math.max(0,this.#reproductionState-1);this.age++;this.saturation=Math.max(0,this.saturation-this.hungerRate);}
   reproduce(){this.#reproductionState=SPECIES[this.species].breed;this.saturation-=20;}
   get vigor(){return (this.ready?150:0)+this.health-this.age/SPECIES[this.species].life*100;}
-  save(){return [this.id,this.species,this.pos,this.age,this.health,this.saturation,this.#reproductionState];}
+  loseHealthIfStarving(){
+    if(this.saturation>0){
+      this.starvationTicks=0;
+      if(this.saturation>55)this.health=Math.min(100,this.health+1);
+    }else if(++this.starvationTicks>SPECIES[this.species].starvationGrace){
+      this.health-=3;
+    }
+  }
+  save(){return [this.id,this.species,this.pos,this.age,this.health,this.saturation,this.#reproductionState,this.starvationTicks];}
 }
 const bucketWidth=24, columns=Math.ceil(SIZE/bucketWidth);
 const bucket=p=>Math.floor(p%SIZE/bucketWidth)+columns*Math.floor(Math.floor(p/SIZE)/bucketWidth);
@@ -165,18 +175,28 @@ export class Simulation {
   }
   nearest(a,species,radius,eligible=()=>true) {
     const ax=a.pos%SIZE, ay=Math.floor(a.pos/SIZE), bx=Math.floor(ax/bucketWidth), by=Math.floor(ay/bucketWidth);
-    let best=null, distance=radius*radius+1;
+    let best=null, distance=radius*radius;
     const reach=Math.ceil(radius/bucketWidth);
+    const minX=Math.max(0,bx-reach), maxX=Math.min(columns-1,bx+reach);
+    const minY=Math.max(0,by-reach), maxY=Math.min(columns-1,by+reach);
+    const bucketCount=(maxX-minX+1)*(maxY-minY+1);
+    const consider=b=>{
+      if(a===b)return;
+      const dx=b.pos%SIZE-ax,dy=Math.floor(b.pos/SIZE)-ay,d=dx*dx+dy*dy;
+      if(d>distance||(d===distance&&best&&b.id>=best.id))return;
+      if(!eligible(b)||!fits(a.species,this.world.terrain[b.pos]))return;
+      best=b;distance=d;
+    };
     for(const s of species){
-      for(let y=Math.max(0,by-reach);y<=Math.min(columns-1,by+reach);y++){
-        for(let x=Math.max(0,bx-reach);x<=Math.min(columns-1,bx+reach);x++){
+      // Wide searches over sparse populations are cheaper as a scan of the actual animals.
+      if(this.cells[s].size<=bucketCount){
+        for(const b of this.cells[s].values())consider(b);
+        continue;
+      }
+      for(let y=minY;y<=maxY;y++){
+        for(let x=minX;x<=maxX;x++){
           const group=this.buckets[s].get(y*columns+x);
-          if(!group) continue;
-          for(const b of group){
-            if(a===b || !eligible(b) || !fits(a.species,this.world.terrain[b.pos]))continue;
-            const dx=b.pos%SIZE-ax,dy=Math.floor(b.pos/SIZE)-ay,d=dx*dx+dy*dy;
-            if(d<distance || (d===distance && best && b.id<best.id)){best=b;distance=d;}
-          }
+          if(group)for(const b of group)consider(b);
         }
       }
     }
@@ -198,7 +218,11 @@ export class Simulation {
     const spec=SPECIES[a.species], hungry=a.saturation<72;
     const forage=hungry&&!spec.prey.length;
     let target;
-    if(hungry && spec.prey.length) target=this.nearest(a,spec.prey,preySearchRadius[spec.habitat]);
+    if(hungry&&spec.prey.length){
+      const localRadius=preySearchRadius[spec.habitat];
+      const radius=spec.apex&&a.saturation<longRangeHunger?localRadius*8:localRadius;
+      target=this.nearest(a,spec.prey,radius);
+    }
     if(!target && a.ready) target=this.nearest(a,[a.species],25,b=>b.ready);
     let steps=Math.floor(a.movementSpeed+this.random.next());
     while(steps-->0){
@@ -264,8 +288,7 @@ export class Simulation {
     for(const s of feedingOrder){
       for(const a of this.cells[s].values()){
         this.feed(a);
-        if(a.saturation===0)a.health-=3;
-        else if(a.saturation>55)a.health=Math.min(100,a.health+1);
+        a.loseHealthIfStarving();
         if(a.health<=0 || a.age>=SPECIES[s].life)this.remove(a);
       }
     }

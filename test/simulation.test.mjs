@@ -70,7 +70,7 @@ test('expanding a previous roster preserves its checkpoint and adds the new grou
   const sim=new Simulation(world,saved);
   sim.expandPreviousRoster();
   assert.equal(sim.tick,64);
-  assert.deepEqual(sim.animals[0].save(),saved.animals[0]);
+  assert.deepEqual(sim.animals[0].save(),[...saved.animals[0],0]);
   assert.equal(sim.history.levels[0][0].length,SPECIES.length+1);
   assert.deepEqual(sim.history.levels[0][0].slice(13),[0,0,0]);
   assert.deepEqual(sim.history.levels[0].at(-1),[64,...sim.counts]);
@@ -100,6 +100,65 @@ test('humans hunt in both habitats and feed before the sharks and lions they can
   assert.equal(sim.cells[shark].size,0);
   assert.equal(sim.cells[human].get(land).saturation,100);
   assert.equal(sim.cells[human].get(water).saturation,100);
+});
+test('predators get two ticks of starvation grace per level above grazers',()=>{
+  for(const [id,p,grace] of [['gazelle',land,0],['lion',land,2],['squid',water,6],['shark',water,10],['human',land,12]]){
+    const sim=empty();
+    sim.spawn(species(id),p);
+    sim.travel=()=>{};
+    sim.patches.set(p,[0,0]);
+    const [animal]=sim.animals;
+    animal.saturation=0;
+    for(let i=0;i<grace;i++){
+      sim.step();
+      assert.equal(animal.health,100,id);
+    }
+    sim.step();
+    assert.equal(animal.health,97,id);
+  }
+});
+test('a meal resets starvation grace and a checkpoint preserves progress through it',()=>{
+  const sim=empty(), human=species('human'), lion=species('lion');
+  sim.spawn(human,land);
+  sim.animals[0].saturation=0;
+  sim.travel=()=>{};
+  for(let i=0;i<12;i++)sim.step();
+  const restored=new Simulation(world,JSON.parse(JSON.stringify(sim.save())));
+  restored.travel=()=>{};
+  restored.step();
+  assert.equal(restored.animals[0].health,97);
+
+  sim.spawn(lion,land);
+  sim.step();
+  assert.equal(sim.animals[0].saturation,100);
+  assert.equal(sim.animals[0].starvationTicks,0);
+  sim.animals[0].saturation=0;
+  sim.step();
+  assert.equal(sim.animals[0].health,100);
+});
+test('lions, sharks, and humans expand their hunting radius eightfold when low on food',()=>{
+  const p=450*SIZE+100;
+  for(const [id,preyId,biome,range] of [['lion','gazelle',2,512],['shark','toothfish',WATER_BIOME,400],['human','lion',2,512]]){
+    const terrain=new Uint8Array(CELLS).fill(biome);
+    const sim=empty({...world,terrain});
+    const hunter=species(id), prey=species(preyId);
+    sim.spawn(hunter,p);
+    sim.spawn(prey,p+range+1);
+    const [animal,target]=sim.animals;
+    sim.random.next=()=>.9;
+    animal.saturation=35;
+    sim.travel(animal);
+    assert.equal(animal.pos,p+2-2*SIZE,id);
+    sim.move(animal,p);
+    sim.move(target,p+range);
+    animal.saturation=50;
+    sim.travel(animal);
+    assert.equal(animal.pos,p+2-2*SIZE,id);
+    sim.move(animal,p);
+    animal.saturation=35;
+    sim.travel(animal);
+    assert.equal(animal.pos,p+2,id);
+  }
 });
 test('end-of-tick predation follows the food chain and habitat-specific grazing consumes fertility',()=>{
   const sim=empty();
