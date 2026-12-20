@@ -17,7 +17,7 @@ test('water stays below one fifth across seeds and the grid contains all seven b
   }
 });
 test('fertility starts at one per fertile tile, with seeded dot densities by biome',()=>{
-  const ceilings=[12.75,58.875,64,34.875,14.25,68,60];
+  const ceilings=[10.2,47.1,51,27.9,11.4,54,48];
   const expectedDensities=[.04,.65,1,.32,.08,1,1];
   const min=BIOMES.map(()=>Infinity),max=BIOMES.map(()=>0);
   const fertile=BIOMES.map(()=>0);
@@ -43,7 +43,11 @@ test('fertility starts at one per fertile tile, with seeded dot densities by bio
 test('untouched fertile tiles recover from one, while the gaps between dots stay barren',()=>{
   const sim=empty();
   const barren=world.capacity.indexOf(0);
-  sim.tick=BIOMES[world.terrain[land]].recovery;
+  const previousRecovery=[24,5,3,9,18,2,4];
+  assert.deepEqual(BIOMES.map(b=>b.recovery),previousRecovery.map(ticks=>ticks*1.25));
+  sim.tick=previousRecovery[world.terrain[land]];
+  assert.equal(sim.fertility(land),1);
+  sim.tick=Math.ceil(BIOMES[world.terrain[land]].recovery);
   assert.equal(sim.fertility(land),2);
   assert.equal(sim.fertility(barren),0);
   sim.tick=1000;
@@ -146,6 +150,7 @@ test('lions, sharks, and humans expand their hunting radius eightfold when low o
     sim.spawn(prey,p+range+1);
     const [animal,target]=sim.animals;
     sim.random.next=()=>.9;
+    sim.rand=()=>7;
     animal.saturation=15;
     sim.travel(animal);
     assert.equal(animal.pos,p+2-2*SIZE,id);
@@ -158,7 +163,61 @@ test('lions, sharks, and humans expand their hunting radius eightfold when low o
     animal.saturation=15;
     sim.travel(animal);
     assert.equal(animal.pos,p+2,id);
+    assert.equal(animal.roamRemaining,0,id);
   }
+});
+test('a hungry apex predator traverses a region until it detects new prey',()=>{
+  const [lion,deer]=['lion','gazelle'].map(species);
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(2);
+  const sim=empty({...world,terrain});
+  sim.spawn(lion,p);
+  sim.spawn(deer,p+120);
+  const [hunter]=sim.animals;
+  hunter.saturation=30;
+  sim.random.next=()=>.25;
+  sim.rand=()=>0;
+  for(let i=0;i<56;i++)sim.travel(hunter);
+  assert.equal(hunter.pos,p+56);
+  assert.ok(hunter.roamRemaining>0);
+
+  sim.travel(hunter);
+  assert.equal(hunter.pos,p+57);
+  assert.equal(hunter.roamRemaining,0);
+  for(let i=0;i<63;i++)sim.travel(hunter);
+  sim.feed(hunter);
+  assert.equal(sim.counts[deer],0);
+  assert.equal(hunter.saturation,100);
+});
+test('a shark roams its own waters when nearby prey are across a shore',()=>{
+  const [shark,fish]=['shark','toothfish'].map(species);
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(2);
+  for(let row=0;row<110;row++)terrain[p+row*SIZE]=WATER_BIOME;
+  terrain[p+2]=WATER_BIOME;
+  const sim=empty({...world,terrain});
+  sim.spawn(shark,p);
+  sim.spawn(fish,p+2);
+  const [hunter]=sim.animals;
+  hunter.saturation=25;
+  sim.random.next=()=>.25;
+  sim.travel(hunter);
+  assert.equal(hunter.pos,p+2*SIZE);
+  assert.equal(hunter.roamDirection,2);
+});
+test('a roaming leg continues after loading a checkpoint',()=>{
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(2);
+  const map={...world,terrain};
+  const sim=empty(map);
+  sim.spawn(species('lion'),p);
+  sim.animals[0].saturation=25;
+  sim.travel(sim.animals[0]);
+  const saved=JSON.parse(JSON.stringify(sim.save()));
+  const restored=new Simulation(map,saved);
+  assert.ok(restored.animals[0].roamRemaining>0);
+  for(let i=0;i<80;i++){
+    sim.travel(sim.animals[0]);
+    restored.travel(restored.animals[0]);
+  }
+  assert.deepEqual(restored.save(),sim.save());
 });
 test('end-of-tick predation follows the food chain and habitat-specific grazing consumes fertility',()=>{
   const capacity=world.capacity.slice();

@@ -184,15 +184,15 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
 var SIZE = 1080;
 var CELLS = SIZE * SIZE;
 var WATER_BIOME = 6;
-var FERTILITY_FACTOR = 0.375;
+var FERTILITY_FACTOR = 0.3;
 var BIOMES = [
-  { name: "Polar ice", color: "#e4e9db", capacity: 34, recovery: 24, fertilityDensity: 0.04 },
-  { name: "Boreal forest", color: "#77977c", capacity: 157, recovery: 5, fertilityDensity: 0.65 },
-  { name: "Grassland", color: "#a7b97c", capacity: 202, recovery: 3, fertilityCap: 64, fertilityDensity: 1 },
-  { name: "Steppe", color: "#c3b576", capacity: 93, recovery: 9, fertilityDensity: 0.32 },
-  { name: "Desert", color: "#d9b77c", capacity: 38, recovery: 18, fertilityDensity: 0.08 },
-  { name: "Jungle", color: "#548367", capacity: 244, recovery: 2, fertilityCap: 68, fertilityDensity: 1 },
-  { name: "Water", color: "#76a7a6", capacity: 191, recovery: 4, fertilityCap: 60, fertilityDensity: 1 }
+  { name: "Polar ice", color: "#e4e9db", capacity: 34, recovery: 30, fertilityDensity: 0.04 },
+  { name: "Boreal forest", color: "#77977c", capacity: 157, recovery: 6.25, fertilityDensity: 0.65 },
+  { name: "Grassland", color: "#a7b97c", capacity: 202, recovery: 3.75, fertilityCap: 51, fertilityDensity: 1 },
+  { name: "Steppe", color: "#c3b576", capacity: 93, recovery: 11.25, fertilityDensity: 0.32 },
+  { name: "Desert", color: "#d9b77c", capacity: 38, recovery: 22.5, fertilityDensity: 0.08 },
+  { name: "Jungle", color: "#548367", capacity: 244, recovery: 2.5, fertilityCap: 54, fertilityDensity: 1 },
+  { name: "Water", color: "#76a7a6", capacity: 191, recovery: 5, fertilityCap: 48, fertilityDensity: 1 }
 ];
 var baseFertility = BIOMES.map(({ capacity, fertilityCap = Infinity }) => Math.min(capacity * FERTILITY_FACTOR, fertilityCap));
 function rng(seed) {
@@ -496,6 +496,7 @@ var preySearchRadius = { land: 64, water: 50, both: 64 };
 var foodThreshold = 100 / 3;
 var longRangeHunger = foodThreshold / 2;
 var predatorDetectionRadius = 8;
+var roamingLegLength = 96;
 var SPECIES = [];
 for (const spec of roster) {
   const prey = spec.prey.map((id) => speciesIndex.get(id));
@@ -520,8 +521,8 @@ function fits(species, biome) {
 }
 var lifeform = class {
   #reproductionState;
-  constructor(id, species, pos, age, health, saturation, cycle, starvationTicks = 0) {
-    Object.assign(this, { id, species, pos, age, health, saturation, starvationTicks });
+  constructor(id, species, pos, age, health, saturation, cycle, starvationTicks = 0, roamDirection = -1, roamRemaining = 0) {
+    Object.assign(this, { id, species, pos, age, health, saturation, starvationTicks, roamDirection, roamRemaining });
     this.#reproductionState = Math.min(cycle, SPECIES[species].breed);
   }
   get name() {
@@ -563,7 +564,9 @@ var lifeform = class {
     }
   }
   save() {
-    return [this.id, this.species, this.pos, this.age, this.health, this.saturation, this.#reproductionState, this.starvationTicks];
+    const row = [this.id, this.species, this.pos, this.age, this.health, this.saturation, this.#reproductionState, this.starvationTicks];
+    if (this.roamDirection >= 0) row.push(this.roamDirection, this.roamRemaining);
+    return row;
   }
 };
 var bucketWidth = 24;
@@ -767,6 +770,42 @@ var Simulation = class {
       this.move(a, destination);
     }
   }
+  chooseRoamingLeg(a) {
+    const start2 = this.rand(dirs.length), previous = a.roamDirection;
+    let bestScore = -Infinity;
+    a.roamRemaining = 0;
+    for (let i = 0; i < dirs.length; i++) {
+      const direction = (start2 + i) % dirs.length;
+      const [dx, dy] = dirs[direction];
+      let p = offset(a.pos, dx, dy);
+      if (!this.canMove(a, p)) continue;
+      let length = 1;
+      while (length < roamingLegLength) {
+        p = offset(p, dx, dy);
+        if (p < 0 || !fits(a.species, this.world.terrain[p])) break;
+        length++;
+      }
+      const turn = previous < 0 ? 0 : Math.abs(direction - previous);
+      const angle = Math.min(turn, dirs.length - turn);
+      const score = length - (angle === 4 ? roamingLegLength : angle * 4);
+      if (score <= bestScore) continue;
+      bestScore = score;
+      a.roamDirection = direction;
+      a.roamRemaining = length;
+    }
+  }
+  roam(a, steps) {
+    while (steps-- > 0) {
+      let p = a.roamRemaining ? offset(a.pos, ...dirs[a.roamDirection]) : -1;
+      if (!this.canMove(a, p)) {
+        this.chooseRoamingLeg(a);
+        if (!a.roamRemaining) break;
+        p = offset(a.pos, ...dirs[a.roamDirection]);
+      }
+      this.move(a, p);
+      a.roamRemaining--;
+    }
+  }
   richerNeighbor(a) {
     let best = a.pos, food = this.fertility(best);
     if (food >= Math.ceil(100 - a.saturation)) return best;
@@ -787,6 +826,7 @@ var Simulation = class {
     let steps = Math.floor(a.movementSpeed + this.random.next());
     if (predator) {
       a.fledOn = this.tick;
+      a.roamRemaining = 0;
       this.flee(a, predator, steps);
       return;
     }
@@ -796,8 +836,20 @@ var Simulation = class {
     if (hungry && spec.prey.length) {
       const localRadius = preySearchRadius[spec.habitat];
       const radius = spec.apex && a.saturation < longRangeHunger ? localRadius * 8 : localRadius;
-      target = this.nearest(a, spec.prey, radius);
+      const canApproach = (b) => {
+        const terrain = this.world.terrain;
+        if (!fits(a.species, terrain[b.pos])) return false;
+        const dx = Math.sign(b.pos % SIZE - a.pos % SIZE);
+        const dy = Math.sign(Math.floor(b.pos / SIZE) - Math.floor(a.pos / SIZE));
+        return fits(a.species, terrain[offset(a.pos, dx, dy)]);
+      };
+      target = this.nearest(a, spec.prey, radius, spec.apex ? canApproach : void 0);
+      if (spec.apex && !target) {
+        this.roam(a, steps);
+        return;
+      }
     }
+    a.roamRemaining = 0;
     if (!target && a.ready) target = this.nearest(a, [a.species], 25, (b) => b.ready && b.fledOn !== this.tick);
     while (steps-- > 0) {
       if (forage) {
@@ -836,6 +888,7 @@ var Simulation = class {
         if (prey) {
           this.remove(prey);
           a.saturation = 100;
+          a.roamRemaining = 0;
           break;
         }
       }

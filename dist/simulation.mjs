@@ -38,6 +38,7 @@ const preySearchRadius={land:64,water:50,both:64};
 const foodThreshold=100/3;
 const longRangeHunger=foodThreshold/2;
 const predatorDetectionRadius=8;
+const roamingLegLength=96;
 export const SPECIES=[];
 for(const spec of roster){
   const prey=spec.prey.map(id=>speciesIndex.get(id));
@@ -62,8 +63,8 @@ function fits(species,biome) {
 }
 export class lifeform {
   #reproductionState;
-  constructor(id,species,pos,age,health,saturation,cycle,starvationTicks=0) {
-    Object.assign(this,{id,species,pos,age,health,saturation,starvationTicks});
+  constructor(id,species,pos,age,health,saturation,cycle,starvationTicks=0,roamDirection=-1,roamRemaining=0) {
+    Object.assign(this,{id,species,pos,age,health,saturation,starvationTicks,roamDirection,roamRemaining});
     this.#reproductionState=Math.min(cycle,SPECIES[species].breed);
   }
   get name(){return SPECIES[this.species].singular+' '+this.id;}
@@ -83,7 +84,11 @@ export class lifeform {
       this.health-=3;
     }
   }
-  save(){return [this.id,this.species,this.pos,this.age,this.health,this.saturation,this.#reproductionState,this.starvationTicks];}
+  save(){
+    const row=[this.id,this.species,this.pos,this.age,this.health,this.saturation,this.#reproductionState,this.starvationTicks];
+    if(this.roamDirection>=0)row.push(this.roamDirection,this.roamRemaining);
+    return row;
+  }
 }
 const bucketWidth=24, columns=Math.ceil(SIZE/bucketWidth);
 const bucket=p=>Math.floor(p%SIZE/bucketWidth)+columns*Math.floor(Math.floor(p/SIZE)/bucketWidth);
@@ -268,6 +273,41 @@ export class Simulation {
       this.move(a,destination);
     }
   }
+  chooseRoamingLeg(a){
+    const start=this.rand(dirs.length),previous=a.roamDirection;
+    let bestScore=-Infinity;
+    a.roamRemaining=0;
+    for(let i=0;i<dirs.length;i++){
+      const direction=(start+i)%dirs.length;
+      const [dx,dy]=dirs[direction];
+      let p=offset(a.pos,dx,dy);
+      if(!this.canMove(a,p))continue;
+      let length=1;
+      while(length<roamingLegLength){
+        p=offset(p,dx,dy);
+        if(p<0||!fits(a.species,this.world.terrain[p]))break;
+        length++;
+      }
+      const turn=previous<0?0:Math.abs(direction-previous);
+      const angle=Math.min(turn,dirs.length-turn);
+      // Prefer long, open routes ahead and penalize an immediate reversal.
+      const score=length-(angle===4?roamingLegLength:angle*4);
+      if(score<=bestScore)continue;
+      bestScore=score;
+      a.roamDirection=direction;a.roamRemaining=length;
+    }
+  }
+  roam(a,steps){
+    while(steps-->0){
+      let p=a.roamRemaining?offset(a.pos,...dirs[a.roamDirection]):-1;
+      if(!this.canMove(a,p)){
+        this.chooseRoamingLeg(a);
+        if(!a.roamRemaining)break;
+        p=offset(a.pos,...dirs[a.roamDirection]);
+      }
+      this.move(a,p);a.roamRemaining--;
+    }
+  }
   richerNeighbor(a) {
     let best=a.pos, food=this.fertility(best);
     if(food>=Math.ceil(100-a.saturation))return best;
@@ -285,6 +325,7 @@ export class Simulation {
     let steps=Math.floor(a.movementSpeed+this.random.next());
     if(predator){
       a.fledOn=this.tick;
+      a.roamRemaining=0;
       this.flee(a,predator,steps);
       return;
     }
@@ -294,8 +335,20 @@ export class Simulation {
     if(hungry&&spec.prey.length){
       const localRadius=preySearchRadius[spec.habitat];
       const radius=spec.apex&&a.saturation<longRangeHunger?localRadius*8:localRadius;
-      target=this.nearest(a,spec.prey,radius);
+      const canApproach=b=>{
+        const terrain=this.world.terrain;
+        if(!fits(a.species,terrain[b.pos]))return false;
+        const dx=Math.sign(b.pos%SIZE-a.pos%SIZE);
+        const dy=Math.sign(Math.floor(b.pos/SIZE)-Math.floor(a.pos/SIZE));
+        return fits(a.species,terrain[offset(a.pos,dx,dy)]);
+      };
+      target=this.nearest(a,spec.prey,radius,spec.apex?canApproach:undefined);
+      if(spec.apex&&!target){
+        this.roam(a,steps);
+        return;
+      }
     }
+    a.roamRemaining=0;
     if(!target && a.ready) target=this.nearest(a,[a.species],25,b=>b.ready&&b.fledOn!==this.tick);
     while(steps-->0){
       if(forage){
@@ -325,7 +378,7 @@ export class Simulation {
     if(spec.prey.length){
       for(const s of spec.prey){
         const prey=this.cells[s].get(a.pos);
-        if(prey){this.remove(prey);a.saturation=100;break;}
+        if(prey){this.remove(prey);a.saturation=100;a.roamRemaining=0;break;}
       }
     }else{
       const food=this.fertility(a.pos), eaten=Math.min(food,Math.ceil(100-a.saturation));

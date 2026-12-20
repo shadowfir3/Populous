@@ -27,9 +27,10 @@ The browser or installed app saves your world on the device.
 | Breeding | At one-third satiety or higher, a healthy adult with zero cooldown can seek an eligible mate of the same species. Both parents spend 20 satiety after a successful birth. |
 | Breeding cooldown | Grazers have species-specific cooldowns. Predators wait 145 ticks at level 3, plus 22 ticks for each higher level. |
 | Survival | Predators get two extra ticks at zero satiety per level above grazers before losing health. Severely hungry lions, sharks, and humans search up to eight times farther. |
+| Roaming | Hungry lions, sharks, and humans without prey they can approach travel through their habitat in legs of up to 96 steps. They turn when blocked and resume hunting as soon as they find prey they can approach. |
 | Habitat | Land and aquatic species stay in their habitat. Humans use both. Each tile holds at most one individual of each species. |
 
-Fertility represents plants on land and algae in water. Grassland, Jungle, and Water start with one unit per tile. The other biomes have scattered fertile tiles, with fewer in deserts and polar ice. Fertile tiles grow food up to their capacity. A depleted tile stays barren.
+Fertility represents plants on land and algae in water. Grassland, Jungle, and Water start with one unit per tile. The other biomes have scattered fertile tiles, with fewer in deserts and polar ice. Food grows at a biome-specific rate up to the tile’s capacity. The current caps are 51 in grassland, 54 in jungle, and 48 in water before applying local moisture. A depleted tile stays barren.
 
 ## Develop
 

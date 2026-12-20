@@ -1,15 +1,15 @@
 export const SIZE = 1080;
 export const CELLS = SIZE * SIZE;
 export const WATER_BIOME = 6;
-const FERTILITY_FACTOR = .375;
+const FERTILITY_FACTOR = .30;
 export const BIOMES = [
-  {name:'Polar ice', color:'#e4e9db', capacity:34, recovery:24, fertilityDensity:.04},
-  {name:'Boreal forest', color:'#77977c', capacity:157, recovery:5, fertilityDensity:.65},
-  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3, fertilityCap:64, fertilityDensity:1},
-  {name:'Steppe', color:'#c3b576', capacity:93, recovery:9, fertilityDensity:.32},
-  {name:'Desert', color:'#d9b77c', capacity:38, recovery:18, fertilityDensity:.08},
-  {name:'Jungle', color:'#548367', capacity:244, recovery:2, fertilityCap:68, fertilityDensity:1},
-  {name:'Water', color:'#76a7a6', capacity:191, recovery:4, fertilityCap:60, fertilityDensity:1}
+  {name:'Polar ice', color:'#e4e9db', capacity:34, recovery:30, fertilityDensity:.04},
+  {name:'Boreal forest', color:'#77977c', capacity:157, recovery:6.25, fertilityDensity:.65},
+  {name:'Grassland', color:'#a7b97c', capacity:202, recovery:3.75, fertilityCap:51, fertilityDensity:1},
+  {name:'Steppe', color:'#c3b576', capacity:93, recovery:11.25, fertilityDensity:.32},
+  {name:'Desert', color:'#d9b77c', capacity:38, recovery:22.5, fertilityDensity:.08},
+  {name:'Jungle', color:'#548367', capacity:244, recovery:2.5, fertilityCap:54, fertilityDensity:1},
+  {name:'Water', color:'#76a7a6', capacity:191, recovery:5, fertilityCap:48, fertilityDensity:1}
 ];
 const baseFertility=BIOMES.map(({capacity,fertilityCap=Infinity})=>Math.min(capacity*FERTILITY_FACTOR,fertilityCap));
 export function rng(seed) {
