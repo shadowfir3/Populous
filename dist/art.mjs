@@ -21,7 +21,6 @@ const paths={
  chevron:'<path d="m7 10 5 5 5-5"/>'
 };
 export function icon(name,size=16){return '<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+paths[name]+'</svg>';}
-export const mark='<svg width="39" height="39" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#263e32"/><g stroke="#f2f1d8" stroke-width="1.35" stroke-linejoin="round"><path d="m5 26 7-8 5 3L24 9l11 17"/><path d="m6 29 7-7 5 3 6-10 10 14M7 32l7-6 5 2 5-7 9 11"/><path d="m11 32 4-3 5 2 4-5 5 6"/><circle cx="12" cy="11.6" r="2.5" fill="#e9c680" stroke="none"/></g></svg>';
 // Each plate uses the same limited ink palette as its census marker.
 const specimens={
  gazelle:[

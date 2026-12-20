@@ -9,39 +9,41 @@ const roster = [
   {id:'waterbuck',name:'Buffalo',singular:'Buffalo',habitat:'land',color:'#797749',
     speed:.66,breed:268,hunger:.46,life:910,initial:350,prey:[]},
   {id:'wildDog',name:'Wild dogs',singular:'Wild dog',habitat:'land',color:'#855e86',
-    speed:1.56,breed:270,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
+    speed:1.56,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
   {id:'hyena',name:'Hyenas',singular:'Hyena',habitat:'land',color:'#b46572',
-    speed:1.47,breed:288,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
+    speed:1.47,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
   {id:'lion',name:'Lions',singular:'Lion',habitat:'land',color:'#bc562f',apex:true,
-    speed:1.55,breed:325,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
+    speed:1.55,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
   {id:'copepod',name:'Plankton',singular:'Plankton',habitat:'water',color:'#348a86',
     speed:.58,breed:250,hunger:.74,life:580,initial:445,prey:[]},
   {id:'krill',name:'Shrimp',singular:'Shrimp',habitat:'water',color:'#c26964',
     speed:.78,breed:220,hunger:.67,life:645,initial:405,prey:[]},
   {id:'lanternfish',name:'Small fish',singular:'Small fish',habitat:'water',color:'#426b9a',
-    speed:1.24,breed:195,hunger:.15,life:990,initial:120,prey:['copepod','krill']},
+    speed:1.24,hunger:.15,life:990,initial:120,prey:['copepod','krill']},
   {id:'silverfish',name:'Medium fish',singular:'Medium fish',habitat:'water',color:'#5486a3',
-    speed:1.34,breed:228,hunger:.115,life:920,initial:107,prey:['lanternfish','krill','copepod']},
+    speed:1.34,hunger:.115,life:920,initial:107,prey:['lanternfish','krill','copepod']},
   {id:'squid',name:'Squid',singular:'Squid',habitat:'water',color:'#62589c',
-    speed:1.65,breed:260,hunger:.085,life:1200,initial:42,prey:['lanternfish','silverfish']},
+    speed:1.65,hunger:.085,life:1200,initial:42,prey:['lanternfish','silverfish']},
   {id:'toothfish',name:'Large fish',singular:'Large fish',habitat:'water',color:'#3c656a',
-    speed:1.87,breed:335,hunger:.075,life:1490,initial:30,prey:['silverfish','squid']},
+    speed:1.87,hunger:.075,life:1490,initial:30,prey:['silverfish','squid']},
   {id:'fox',name:'Foxes',singular:'Fox',habitat:'land',color:'#b97458',
-    speed:1.38,breed:275,hunger:.12,life:1200,initial:35,prey:['oribi','gazelle']},
+    speed:1.38,hunger:.12,life:1200,initial:35,prey:['oribi','gazelle']},
   {id:'shark',name:'Sharks',singular:'Shark',habitat:'water',color:'#3c5371',apex:true,
-    speed:1.82,breed:375,hunger:.045,life:1510,initial:16,prey:['toothfish','squid']},
+    speed:1.82,hunger:.045,life:1510,initial:16,prey:['toothfish','squid']},
   {id:'human',name:'Humans',singular:'Human',habitat:'both',color:'#703e57',apex:true,
-    speed:1.55,breed:430,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
+    speed:1.55,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
 ];
 const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
 const preySearchRadius={land:64,water:50,both:64};
-const longRangeHunger=36;
+const foodThreshold=100/3;
+const longRangeHunger=foodThreshold/2;
 export const SPECIES=[];
 for(const spec of roster){
   const prey=spec.prey.map(id=>speciesIndex.get(id));
   const level=prey.length?1+Math.max(...prey.map(index=>SPECIES[index].level)):2;
   const starvationGrace=2*(level-2);
-  SPECIES.push({...spec,prey,level,starvationGrace});
+  const breed=prey.length?145+22*(level-3):spec.breed;
+  SPECIES.push({...spec,prey,level,starvationGrace,breed});
 }
 const feedingOrder=SPECIES.map((_,index)=>index).reverse();
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
@@ -57,13 +59,14 @@ export class lifeform {
   #reproductionState;
   constructor(id,species,pos,age,health,saturation,cycle,starvationTicks=0) {
     Object.assign(this,{id,species,pos,age,health,saturation,starvationTicks});
-    this.#reproductionState=cycle;
+    this.#reproductionState=Math.min(cycle,SPECIES[species].breed);
   }
   get name(){return SPECIES[this.species].singular+' '+this.id;}
   get movementSpeed(){return SPECIES[this.species].speed;}
   get reproductionRate(){return 1/SPECIES[this.species].breed;}
   get hungerRate(){return SPECIES[this.species].hunger;}
-  get ready(){return this.#reproductionState<=0 && this.health>=50 && this.saturation>=42 && this.age>=12;}
+  get hungry(){return this.saturation<foodThreshold;}
+  get ready(){return !this.hungry&&this.#reproductionState<=0&&this.health>=50&&this.age>=12;}
   advance(){this.#reproductionState=Math.max(0,this.#reproductionState-1);this.age++;this.saturation=Math.max(0,this.saturation-this.hungerRate);}
   reproduce(){this.#reproductionState=SPECIES[this.species].breed;this.saturation-=20;}
   get vigor(){return (this.ready?150:0)+this.health-this.age/SPECIES[this.species].life*100;}
@@ -215,7 +218,7 @@ export class Simulation {
     return best;
   }
   travel(a) {
-    const spec=SPECIES[a.species], hungry=a.saturation<72;
+    const spec=SPECIES[a.species], hungry=a.hungry;
     const forage=hungry&&!spec.prey.length;
     let target;
     if(hungry&&spec.prey.length){
@@ -248,7 +251,7 @@ export class Simulation {
     }
   }
   feed(a){
-    if(a.saturation>=72)return;
+    if(!a.hungry)return;
     const spec=SPECIES[a.species];
     if(spec.prey.length){
       for(const s of spec.prey){

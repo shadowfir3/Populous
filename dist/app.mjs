@@ -1,6 +1,6 @@
 import {generateWorld,SIZE,BIOMES} from './world.mjs';
 import {Simulation,SPECIES} from './simulation.mjs';
-import {mark,icon,animalArt} from './art.mjs';
+import {icon,animalArt} from './art.mjs';
 import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
@@ -57,12 +57,10 @@ function speciesDiet(spec){
   return 'Level '+spec.level+' · Eats '+food;
 }
 function initializeUI(){
-  $('mark').innerHTML=mark;
   for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
-  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||
-    (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
-  $('installApp').hidden=!(ios&&!installed&&window.isSecureContext&&document.querySelector('link[rel=manifest]'));
+  $('installApp').hidden=installed||!document.querySelector('link[rel=manifest]');
+  $('installLink').value=document.querySelector('link[rel=canonical]')?.href??location.href;
   for(const [group,habitat,glyph] of [['Land','land','land'],['Water','water','water'],['Land & water','both','people']]){
     const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(glyph)+'</i>'+group;$('groups').append(h);
     for(const [s,spec] of SPECIES.entries()){
@@ -185,7 +183,20 @@ for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{
   refresh();saveMeta();schedule();
 };
 $('atlasTab').onclick=()=>{if(!building)setView('atlas');};$('graphTab').onclick=()=>{if(!building)setView('graph');};
-$('installApp').onclick=()=>{stopTimer();$('installDialog').showModal();};
+$('installApp').onclick=()=>{
+  stopTimer();
+  $('copyInstallLink').textContent='Copy link';
+  $('installDialog').showModal();
+};
+$('copyInstallLink').onclick=async()=>{
+  const link=$('installLink');
+  try{
+    await navigator.clipboard.writeText(link.value);
+    $('copyInstallLink').textContent='Copied';
+  }catch{
+    link.focus();link.select();
+  }
+};
 $('installDialog').addEventListener('close',schedule);
 $('newWorld').onclick=()=>{if(building)return;stopTimer();$('resetDialog').showModal();};
 $('cancelReset').onclick=()=>$('resetDialog').close();

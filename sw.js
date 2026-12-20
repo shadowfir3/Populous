@@ -2,7 +2,7 @@ const scope = self.registration.scope;
 const cacheName = `populous:${scope}`;
 const assetURLs = new Set([
   './',
-  'dist/favicon.svg',
+  'dist/favicon.png',
   'manifest.webmanifest',
   'icons/populous-180.png',
   'icons/populous-192.png',
@@ -12,7 +12,12 @@ const rootPath = new URL(scope).pathname;
 const indexPath = new URL('index.html', scope).pathname;
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll([...assetURLs])));
+  const requests = [...assetURLs].map(url => new Request(url, {cache: 'reload'}));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(requests);
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {

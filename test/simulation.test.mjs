@@ -93,7 +93,7 @@ test('reloading a checkpoint produces the same subsequent population, locations 
 test('humans hunt in both habitats and feed before the sharks and lions they can hunt',()=>{
   const sim=empty(), human=species('human'), shark=species('shark'), lion=species('lion');
   for(const [s,p] of [[human,land],[human,water],[lion,land],[shark,water]])sim.spawn(s,p);
-  for(const a of sim.animals)a.saturation=40;
+  for(const a of sim.animals)a.saturation=30;
   sim.travel=()=>{};
   sim.step();
   assert.equal(sim.cells[lion].size,0);
@@ -146,22 +146,24 @@ test('lions, sharks, and humans expand their hunting radius eightfold when low o
     sim.spawn(prey,p+range+1);
     const [animal,target]=sim.animals;
     sim.random.next=()=>.9;
-    animal.saturation=35;
+    animal.saturation=15;
     sim.travel(animal);
     assert.equal(animal.pos,p+2-2*SIZE,id);
     sim.move(animal,p);
     sim.move(target,p+range);
-    animal.saturation=50;
+    animal.saturation=25;
     sim.travel(animal);
     assert.equal(animal.pos,p+2-2*SIZE,id);
     sim.move(animal,p);
-    animal.saturation=35;
+    animal.saturation=15;
     sim.travel(animal);
     assert.equal(animal.pos,p+2,id);
   }
 });
 test('end-of-tick predation follows the food chain and habitat-specific grazing consumes fertility',()=>{
-  const sim=empty();
+  const capacity=world.capacity.slice();
+  capacity[land]=capacity[water]=100;
+  const sim=empty({...world,capacity});
   sim.tick=1000;
   const [copepod,lanternfish,squid,toothfish]=['copepod','lanternfish','squid','toothfish'].map(species);
   for(const s of [copepod,lanternfish,squid,toothfish])sim.spawn(s,water);
@@ -176,13 +178,13 @@ test('end-of-tick predation follows the food chain and habitat-specific grazing 
   for(const [s,p] of [[species('gazelle'),land],[copepod,water]]){
     sim.spawn(s,p);
     const grazer=sim.cells[s].get(p);
-    grazer.saturation=70;
+    grazer.saturation=30;
     sim.feed(grazer);
-    assert.equal(sim.fertility(p),world.capacity[p]-30);
+    assert.equal(sim.fertility(p),30);
     sim.tick+=40;
-    assert.ok(sim.fertility(p)>world.capacity[p]-30);
+    assert.ok(sim.fertility(p)>30);
     sim.tick+=1000;
-    assert.equal(sim.fertility(p),world.capacity[p]);
+    assert.equal(sim.fertility(p),100);
     sim.patches.set(p,[2,sim.tick]);
     grazer.saturation=30;
     sim.feed(grazer);
@@ -207,10 +209,48 @@ test('a hungry grazer favors a richer, unoccupied neighbor inside its habitat',(
   const gazelle=species('gazelle');
   sim.spawn(gazelle,land);
   sim.spawn(gazelle,occupied);
-  sim.animals[0].saturation=60;
+  sim.animals[0].saturation=20;
   sim.random.next=()=>.99;
   sim.travel(sim.animals[0]);
   assert.equal(sim.animals[0].pos,richer);
+});
+test('a predator seeks food below one-third satiety and seeks a mate at or above it',()=>{
+  const lion=species('lion'),deer=species('gazelle');
+  const p=450*SIZE+100;
+  const terrain=new Uint8Array(CELLS).fill(2);
+  const map={...world,terrain};
+  for(const [satiety,dx] of [[100/3-.01,2],[100/3,-2]]){
+    const hunter=ready(1,lion,p);
+    hunter[5]=satiety;
+    const animals=[hunter,ready(2,lion,p-10),ready(3,deer,p+10)];
+    const sim=new Simulation(map,{tick:1,nextId:4,random:42,animals,patches:[],history:[]});
+    sim.random.next=()=>.9;
+    const [animal]=sim.animals;
+    sim.travel(animal);
+    assert.equal(animal.pos,p+dx);
+    sim.move(sim.animals[2],animal.pos);
+    sim.feed(animal);
+    assert.equal(sim.counts[deer],dx>0?0:1);
+  }
+});
+test('predator births set a cooldown that increases with food-chain level',()=>{
+  const p=450*SIZE+100;
+  for(const [id,biome,cooldown] of [['lion',2,145],['squid',WATER_BIOME,189],['human',2,255]]){
+    const s=species(id),terrain=new Uint8Array(CELLS).fill(biome);
+    const animals=[ready(1,s,p),ready(2,s,p+1)];
+    const sim=new Simulation({...world,terrain},{tick:1,nextId:3,random:42,animals,patches:[],history:[]});
+    const [parent,mate]=sim.animals;
+    sim.birth(parent,mate);
+    assert.equal(sim.animals.length,3,id);
+    for(const a of [parent,mate]){
+      assert.equal(a.saturation,65,id);
+      assert.equal(a.save()[6],cooldown,id);
+      for(let i=1;i<cooldown;i++)a.advance();
+      assert.equal(a.ready,false,id);
+      a.advance();
+      assert.equal(a.ready,true,id);
+    }
+  }
 });
 test('a birth in a crowded neighborhood displaces a neighbor and preserves unique occupancy',()=>{
   const pos=world.terrain.findIndex((b,i)=>b===2&&i%SIZE>3&&i%SIZE<SIZE-4&&i>3*SIZE&&[-2,-1,0,1,2].every(dx=>[-2,-1,0,1,2].every(dy=>world.terrain[i+dx+dy*SIZE]!==WATER_BIOME)));
