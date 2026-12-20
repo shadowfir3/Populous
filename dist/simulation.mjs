@@ -84,7 +84,23 @@ const bucketWidth=24, columns=Math.ceil(SIZE/bucketWidth);
 const bucket=p=>Math.floor(p%SIZE/bucketWidth)+columns*Math.floor(Math.floor(p/SIZE)/bucketWidth);
 
 export class History {
-  constructor(levels=[],width=2048){this.levels=levels;this.width=width;}
+  constructor(levels=[],width=2048,extinctions=[]){
+    this.levels=levels;this.width=width;
+    this.extinctions=SPECIES.map((_,species)=>extinctions?.[species]??null);
+  }
+  recoverExtinctions(tick,counts) {
+    const rows=this.range(0,tick,Infinity);
+    if(rows.at(-1)?.[0]!==tick)rows.push([tick,...counts]);
+    const lastAlive=SPECIES.map(()=>null);
+    for(const [sampleTick,...population] of rows){
+      for(const [species,count] of population.entries()){
+        if(count>0)lastAlive[species]=sampleTick;
+        if(count===0&&lastAlive[species]!==null&&!this.extinctions[species]){
+          this.extinctions[species]={tick:sampleTick,estimated:sampleTick-lastAlive[species]>1};
+        }
+      }
+    }
+  }
   add(tick,counts) {
     for(let i=0;i<18;i++) {
       const stride=4**i;
@@ -95,6 +111,7 @@ export class History {
     }
   }
   range(start,end,pixels) {
+    if(!this.levels.length)return [];
     const selected=new Map();
     // Fill historical gaps from coarser samples, preferring detailed recent counts.
     const stride=Math.max(1,(end-start)/pixels);
@@ -110,12 +127,13 @@ export class Simulation {
     this.world=world; this.random=rng(world.seed^872566);
     this.tick=saved?.tick??0;this.nextId=saved?.nextId??1;
     this.patches=new Map(saved?.patches);
-    this.history=new History(saved?.history,Math.max(historyWidth,saved?.historyWidth||0));
+    this.history=new History(saved?.history,Math.max(historyWidth,saved?.historyWidth||0),saved?.extinctions);
     this.animals=[];this.cells=SPECIES.map(()=>new Map());this.buckets=SPECIES.map(()=>new Map());
     this.counts=Array(SPECIES.length).fill(0);
     if(saved){
       this.random.state=saved.random;
       for(const row of saved.animals) this.insert(new lifeform(...row));
+      if(!saved.extinctions)this.history.recoverExtinctions(this.tick,this.counts);
     }else{
       this.seedPopulations();this.history.add(0,this.counts);
     }
@@ -134,7 +152,12 @@ export class Simulation {
   }
   insert(a){this.animals.push(a);this.index(a,true);this.counts[a.species]++;}
   move(a,p){this.index(a,false);a.pos=p;this.index(a,true);}
-  remove(a){this.index(a,false);a.health=0;this.counts[a.species]--;}
+  remove(a){
+    this.index(a,false);a.health=0;
+    if(--this.counts[a.species]===0){
+      this.history.extinctions[a.species]={tick:this.tick,estimated:false};
+    }
+  }
   spawn(s,p,initial=false){
     const spec=SPECIES[s], age=initial?this.rand(Math.floor(spec.life*.35)):0;
     this.insert(new lifeform(this.nextId++,s,p,age,100,initial?55+this.rand(45):65,initial?this.rand(spec.breed):spec.breed));
@@ -311,6 +334,6 @@ export class Simulation {
   prune(){for(const p of this.patches.keys())if(this.fertility(p)===this.world.capacity[p])this.patches.delete(p);}
   save(){
     this.prune();
-    return {tick:this.tick,nextId:this.nextId,random:this.random.state,animals:this.animals.map(a=>a.save()),patches:[...this.patches].sort((a,b)=>a[0]-b[0]),history:this.history.levels,historyWidth:this.history.width};
+    return {tick:this.tick,nextId:this.nextId,random:this.random.state,animals:this.animals.map(a=>a.save()),patches:[...this.patches].sort((a,b)=>a[0]-b[0]),history:this.history.levels,historyWidth:this.history.width,extinctions:this.history.extinctions};
   }
 }

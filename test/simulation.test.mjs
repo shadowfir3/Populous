@@ -271,3 +271,33 @@ test('history retains recent ticks, coarser older samples and the original popul
   assert.ok(h.levels.every(l=>l.length<=21));
 });
 test('an extinct world stops advancing',()=>{const sim=empty();assert.equal(sim.step(),false);assert.equal(sim.tick,0);});
+test('extinction records the tick of the last death and survives a checkpoint',()=>{
+  const lion=species('lion'),sim=empty();
+  sim.spawn(lion,land);
+  sim.spawn(lion,land+1);
+  const [first,last]=sim.animals;
+  sim.travel=()=>{};
+  first.age=SPECIES[lion].life-1;
+  sim.step();
+  assert.equal(sim.history.extinctions[lion],null);
+  last.age=SPECIES[lion].life-1;
+  sim.step();
+  assert.deepEqual(sim.history.extinctions[lion],{tick:2,estimated:false});
+  const saved=JSON.parse(JSON.stringify(sim.save()));
+  saved.history=[];
+  const restored=new Simulation(world,saved);
+  assert.deepEqual(restored.history.extinctions,sim.history.extinctions);
+});
+test('older checkpoints infer extinctions from the finest available population samples',()=>{
+  const [lion,shark,human]=['lion','shark','human'].map(species);
+  const sample=(tick,lions,sharks)=>{
+    const row=[tick,...SPECIES.map(()=>0)];
+    row[lion+1]=lions;row[shark+1]=sharks;
+    return row;
+  };
+  const history=[[sample(19,1,0),sample(20,0,0)],[sample(0,2,1),sample(16,1,1),sample(20,0,0)]];
+  const sim=new Simulation(world,{tick:20,nextId:1,random:42,animals:[],patches:[],history});
+  assert.deepEqual(sim.history.extinctions[lion],{tick:20,estimated:false});
+  assert.deepEqual(sim.history.extinctions[shark],{tick:19,estimated:true});
+  assert.equal(sim.history.extinctions[human],null);
+});

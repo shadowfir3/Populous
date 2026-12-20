@@ -116,8 +116,8 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
 .graphmode .controls{display:flex;align-items:center;justify-content:space-between}
 .graphmode .controls .panelhead{border:0;gap:18px}.graphmode .controls .playback{width:300px}
 .graphview{margin-top:17px;overflow:hidden}
-.chartarea{height:clamp(340px,58vh,700px);margin:12px 12px 0}
-#graph{width:100%;height:100%}.charttools{gap:4px}.charttools button{font-size:.78rem}
+.chartarea{position:relative;height:clamp(340px,58vh,700px);min-height:calc(330px + var(--extinction-space, 0px));margin:12px 12px 0}
+#graph{position:absolute;inset:0;width:100%;height:100%}.charttools{gap:4px}.charttools button{font-size:.78rem}
 .graphbottom{border-top:1px solid var(--line);padding:13px 18px}
 #graphLegend{display:flex;gap:7px;flex-wrap:wrap}.series{border:1px solid var(--line);border-radius:4px;padding:6px 9px;font-size:.79rem}.series span{width:8px;height:8px;border-radius:99px}
 .series[aria-pressed=false]{opacity:.45}
@@ -565,9 +565,23 @@ var bucketWidth = 24;
 var columns = Math.ceil(SIZE / bucketWidth);
 var bucket = (p) => Math.floor(p % SIZE / bucketWidth) + columns * Math.floor(Math.floor(p / SIZE) / bucketWidth);
 var History = class {
-  constructor(levels = [], width = 2048) {
+  constructor(levels = [], width = 2048, extinctions = []) {
     this.levels = levels;
     this.width = width;
+    this.extinctions = SPECIES.map((_, species) => extinctions?.[species] ?? null);
+  }
+  recoverExtinctions(tick, counts) {
+    const rows = this.range(0, tick, Infinity);
+    if (rows.at(-1)?.[0] !== tick) rows.push([tick, ...counts]);
+    const lastAlive = SPECIES.map(() => null);
+    for (const [sampleTick, ...population] of rows) {
+      for (const [species, count] of population.entries()) {
+        if (count > 0) lastAlive[species] = sampleTick;
+        if (count === 0 && lastAlive[species] !== null && !this.extinctions[species]) {
+          this.extinctions[species] = { tick: sampleTick, estimated: sampleTick - lastAlive[species] > 1 };
+        }
+      }
+    }
   }
   add(tick, counts) {
     for (let i = 0; i < 18; i++) {
@@ -579,6 +593,7 @@ var History = class {
     }
   }
   range(start2, end, pixels) {
+    if (!this.levels.length) return [];
     const selected = /* @__PURE__ */ new Map();
     const stride = Math.max(1, (end - start2) / pixels);
     const detail = Math.max(0, Math.floor(Math.log(stride) / Math.log(4)));
@@ -595,7 +610,7 @@ var Simulation = class {
     this.tick = saved?.tick ?? 0;
     this.nextId = saved?.nextId ?? 1;
     this.patches = new Map(saved?.patches);
-    this.history = new History(saved?.history, Math.max(historyWidth, saved?.historyWidth || 0));
+    this.history = new History(saved?.history, Math.max(historyWidth, saved?.historyWidth || 0), saved?.extinctions);
     this.animals = [];
     this.cells = SPECIES.map(() => /* @__PURE__ */ new Map());
     this.buckets = SPECIES.map(() => /* @__PURE__ */ new Map());
@@ -603,6 +618,7 @@ var Simulation = class {
     if (saved) {
       this.random.state = saved.random;
       for (const row of saved.animals) this.insert(new lifeform(...row));
+      if (!saved.extinctions) this.history.recoverExtinctions(this.tick, this.counts);
     } else {
       this.seedPopulations();
       this.history.add(0, this.counts);
@@ -637,7 +653,9 @@ var Simulation = class {
   remove(a) {
     this.index(a, false);
     a.health = 0;
-    this.counts[a.species]--;
+    if (--this.counts[a.species] === 0) {
+      this.history.extinctions[a.species] = { tick: this.tick, estimated: false };
+    }
   }
   spawn(s, p, initial = false) {
     const spec = SPECIES[s], age = initial ? this.rand(Math.floor(spec.life * 0.35)) : 0;
@@ -853,7 +871,7 @@ var Simulation = class {
   }
   save() {
     this.prune();
-    return { tick: this.tick, nextId: this.nextId, random: this.random.state, animals: this.animals.map((a) => a.save()), patches: [...this.patches].sort((a, b) => a[0] - b[0]), history: this.history.levels, historyWidth: this.history.width };
+    return { tick: this.tick, nextId: this.nextId, random: this.random.state, animals: this.animals.map((a) => a.save()), patches: [...this.patches].sort((a, b) => a[0] - b[0]), history: this.history.levels, historyWidth: this.history.width, extinctions: this.history.extinctions };
   }
 };
 
@@ -1282,18 +1300,101 @@ function sparkline(canvas, history, now) {
   g.arc(w - 3, last, 2.8, 0, tau);
   g.fill();
 }
+var graphPaper = "#fcfbf5";
+var graphInk = "#25392f";
+var graphLabelFont = "600 11px system-ui, sans-serif";
+var extinctionRowHeight = 20;
+var formatTick = new Intl.NumberFormat();
+function positionExtinctions(g, extinctions, visible, start2, end, xAt, left, right) {
+  g.font = graphLabelFont;
+  const markers = extinctions.flatMap((event, species) => {
+    if (!event || !visible[species] || event.tick < start2 || event.tick > end) return [];
+    const { name, color } = SPECIES[species];
+    const tickText = formatTick.format(event.tick);
+    const text = name + " \xB7 " + (event.estimated ? "\u2248" : "") + tickText;
+    const width = Math.min(right - left, Math.ceil(g.measureText(text).width) + 29);
+    const anchor = xAt(event.tick);
+    const leftEdge = Math.max(left, Math.min(right - width, anchor - width / 2));
+    return [{ anchor, leftEdge, width, text, name, color, tickText, estimated: event.estimated }];
+  }).sort((a, b) => a.anchor - b.anchor);
+  const rowEnds = [];
+  for (const marker of [...markers].sort((a, b) => a.leftEdge - b.leftEdge)) {
+    let row = rowEnds.findIndex((edge) => edge + 5 <= marker.leftEdge);
+    if (row === -1) row = rowEnds.length;
+    rowEnds[row] = marker.leftEdge + marker.width;
+    marker.y = 32 + row * extinctionRowHeight;
+  }
+  return { markers, space: rowEnds.length * extinctionRowHeight };
+}
+function drawSkull(g, x, y) {
+  g.save();
+  g.translate(x, y);
+  g.lineWidth = 1.4;
+  g.lineCap = "round";
+  g.beginPath();
+  g.moveTo(-5, 1.5);
+  g.lineTo(5, 6.5);
+  g.moveTo(5, 1.5);
+  g.lineTo(-5, 6.5);
+  g.stroke();
+  g.beginPath();
+  g.arc(0, -2, 4.6, 0, tau);
+  g.fill();
+  g.fillRect(-2.2, -1, 4.4, 4.6);
+  g.fillStyle = graphPaper;
+  g.beginPath();
+  g.arc(-1.7, -2, 1.05, 0, tau);
+  g.arc(1.7, -2, 1.05, 0, tau);
+  g.fill();
+  g.restore();
+}
+function drawEndLabels(g, endpoints, right, top, bottom) {
+  const gap = 16;
+  let next = top + 6;
+  endpoints.sort((a, b) => a.y - b.y || a.species - b.species);
+  for (const point of endpoints) {
+    point.labelY = Math.max(point.y, next);
+    next = point.labelY + gap;
+  }
+  next = bottom - 6;
+  for (let i = endpoints.length - 1; i >= 0; i--) {
+    const point = endpoints[i];
+    point.labelY = Math.min(point.labelY, next);
+    next = point.labelY - gap;
+  }
+  g.font = graphLabelFont;
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  for (const { x, y, labelY, species } of endpoints) {
+    const { name, color } = SPECIES[species];
+    g.strokeStyle = color;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(right + 4, labelY);
+    g.lineTo(right + 9, labelY);
+    g.stroke();
+    g.fillStyle = graphInk;
+    g.fillText(name, right + 12, labelY);
+  }
+}
 function drawGraph(canvas, sim2, settings2, windowScale, endTick, fit) {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (!w || !h) return null;
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
+  const w = canvas.clientWidth;
+  if (!w || !canvas.clientHeight) return null;
   const g = canvas.getContext("2d");
-  g.scale(dpr, dpr);
-  const left = w < 500 ? 50 : 68, right = 18, top = 37, bottom = 43, width = w - left - right, height = h - top - bottom;
+  const left = w < 500 ? 44 : 68, right = w - (w < 500 ? 86 : 104), width = right - left;
   const span = fit ? Math.max(1, sim2.tick) : Math.max(1, Math.floor(width * windowScale));
   const end = endTick === null ? sim2.tick : Math.max(Math.min(span, sim2.tick), Math.min(sim2.tick, endTick));
   const start2 = Math.max(0, end - span), domainEnd = fit ? Math.max(1, end) : Math.max(span, end);
+  const xAt = (tick) => left + (tick - start2) / (domainEnd - start2) * width;
+  const { extinctions } = sim2.history;
+  const { markers, space } = positionExtinctions(g, extinctions, settings2.series, start2, end, xAt, left, right);
+  canvas.parentElement.style.setProperty("--extinction-space", space + "px");
+  const h = canvas.clientHeight, top = 37 + space, bottom = h - 43, height = bottom - top;
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  g.scale(dpr, dpr);
   const rows = sim2.history.range(start2, end, width);
   if (end === sim2.tick && rows.at(-1)?.[0] !== end) rows.push([end, ...sim2.counts]);
   let maximum = 1;
@@ -1312,40 +1413,89 @@ function drawGraph(canvas, sim2, settings2, windowScale, endTick, fit) {
     g.setLineDash([4, 5]);
     g.beginPath();
     g.moveTo(left, y);
-    g.lineTo(w - right, y);
+    g.lineTo(right, y);
     g.stroke();
   }
-  const divisions = w < 500 ? 3 : 6;
+  const divisions = w < 500 ? 2 : 6;
   for (let i = 0; i <= divisions; i++) {
     const x = left + i * width / divisions;
     g.textAlign = i === divisions ? "right" : "center";
     g.fillText(Math.round(start2 + i * (domainEnd - start2) / divisions).toLocaleString(), x, h - 23);
   }
-  g.setLineDash([]);
   g.textAlign = "center";
   g.fillText("Simulation tick", left + width / 2, h - 3);
-  for (let s = 0; s < SPECIES.length; s++) {
-    if (!settings2.series[s]) continue;
-    g.strokeStyle = SPECIES[s].color;
-    g.fillStyle = SPECIES[s].color;
+  g.globalAlpha = 0.7;
+  g.setLineDash([4, 4]);
+  const drawnMarkers = /* @__PURE__ */ new Set();
+  for (const { anchor, color } of markers) {
+    if (drawnMarkers.has(anchor)) continue;
+    drawnMarkers.add(anchor);
+    g.strokeStyle = color;
+    g.beginPath();
+    g.moveTo(anchor, top);
+    g.lineTo(anchor, bottom);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  g.setLineDash([]);
+  const endpoints = [];
+  for (const [species, { color }] of SPECIES.entries()) {
+    const extinction = extinctions[species];
+    if (!settings2.series[species] || extinction?.tick < start2) continue;
+    g.strokeStyle = color;
+    g.fillStyle = color;
     g.lineWidth = 2;
     g.lineJoin = "round";
     g.beginPath();
     let x, y;
-    rows.forEach((row, i) => {
-      x = left + (row[0] - start2) / (domainEnd - start2) * width;
-      y = top + height * (1 - row[s + 1] / maximum);
-      if (i) g.lineTo(x, y);
-      else g.moveTo(x, y);
-    });
+    for (const row of rows) {
+      if (extinction && row[0] >= extinction.tick) break;
+      const count = row[species + 1];
+      if (count === void 0) continue;
+      const nextX = xAt(row[0]), nextY = top + height * (1 - count / maximum);
+      if (x === void 0) g.moveTo(nextX, nextY);
+      else g.lineTo(nextX, nextY);
+      x = nextX;
+      y = nextY;
+    }
+    if (extinction && extinction.tick <= end) {
+      const endX = xAt(extinction.tick);
+      if (x !== void 0) g.lineTo(endX, bottom);
+      x = endX;
+      y = bottom;
+    } else if (x !== void 0) {
+      endpoints.push({ x, y, species });
+    }
     g.stroke();
-    if (rows.length) {
+    if (x !== void 0) {
       g.beginPath();
       g.arc(x, y, 2.7, 0, tau);
       g.fill();
     }
   }
-  return { span, end };
+  g.font = graphLabelFont;
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  g.lineWidth = 1;
+  for (const { anchor, leftEdge, width: labelWidth, y, color } of markers) {
+    const labelAnchor = Math.max(leftEdge + 5, Math.min(leftEdge + labelWidth - 5, anchor));
+    g.strokeStyle = color;
+    g.beginPath();
+    g.moveTo(labelAnchor, y + 8);
+    g.lineTo(anchor, top);
+    g.stroke();
+  }
+  for (const { leftEdge, width: labelWidth, y, text, color } of markers) {
+    g.fillStyle = graphPaper;
+    g.fillRect(leftEdge, y - 8, labelWidth, 16);
+    g.fillStyle = color;
+    g.strokeStyle = color;
+    drawSkull(g, leftEdge + 9, y);
+    g.fillStyle = graphInk;
+    g.fillText(text, leftEdge + 19, y, labelWidth - 24);
+  }
+  drawEndLabels(g, endpoints, right, top, bottom);
+  return { span, end, width, extinctions: markers };
 }
 
 // dist/app.mjs
@@ -1363,6 +1513,7 @@ var timer = null;
 var graphEnd = null;
 var checkpointJob = null;
 var building = false;
+var graphWidth = 0;
 var nextMaxRefresh = 0;
 var newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 var waitFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -1487,8 +1638,12 @@ function setView(view) {
 }
 function renderGraph() {
   if (!sim || settings.view !== "graph") return;
-  const bounds = drawGraph($("graph"), sim, settings, settings.scale, graphEnd, settings.fit);
+  const graph = $("graph");
+  const bounds = drawGraph(graph, sim, settings, settings.scale, graphEnd, settings.fit);
   if (!bounds) return;
+  graphWidth = bounds.width;
+  const extinctions = bounds.extinctions.map(({ name, tickText, estimated }) => name + " extinct " + (estimated ? "by" : "at") + " tick " + tickText + ".").join(" ");
+  graph.setAttribute("aria-label", "Species population by simulation tick." + (extinctions ? " " + extinctions : ""));
   $("timeline").max = sim.tick;
   $("timeline").min = Math.min(bounds.span, sim.tick);
   $("timeline").value = bounds.end;
@@ -1667,7 +1822,7 @@ $("confirmReset").onclick = () => {
   void start(newSeed(), null);
 };
 function zoom(factor) {
-  const width = Math.max(1, $("graph").clientWidth - 86);
+  const width = Math.max(1, graphWidth);
   const current = settings.fit ? sim.tick / width : settings.scale;
   settings.scale = Math.min(4 ** 16, Math.max(1, current * factor));
   settings.fit = false;

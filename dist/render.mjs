@@ -114,14 +114,81 @@ export function sparkline(canvas,history,now){
   const last=h-6-(data.at(-1)-lo)/(hi-lo)*(h-10);
   g.strokeStyle='#758b67';g.lineWidth=2.1;g.stroke();g.fillStyle='#718a61';g.beginPath();g.arc(w-3,last,2.8,0,tau);g.fill();
 }
+const graphPaper='#fcfbf5', graphInk='#25392f';
+const graphLabelFont='600 11px system-ui, sans-serif';
+const extinctionRowHeight=20;
+const formatTick=new Intl.NumberFormat();
+
+function positionExtinctions(g,extinctions,visible,start,end,xAt,left,right){
+  g.font=graphLabelFont;
+  const markers=extinctions.flatMap((event,species)=>{
+    if(!event||!visible[species]||event.tick<start||event.tick>end)return [];
+    const {name,color}=SPECIES[species];
+    const tickText=formatTick.format(event.tick);
+    const text=name+' · '+(event.estimated?'≈':'')+tickText;
+    const width=Math.min(right-left,Math.ceil(g.measureText(text).width)+29);
+    const anchor=xAt(event.tick);
+    const leftEdge=Math.max(left,Math.min(right-width,anchor-width/2));
+    return [{anchor,leftEdge,width,text,name,color,tickText,estimated:event.estimated}];
+  }).sort((a,b)=>a.anchor-b.anchor);
+  const rowEnds=[];
+  for(const marker of [...markers].sort((a,b)=>a.leftEdge-b.leftEdge)){
+    let row=rowEnds.findIndex(edge=>edge+5<=marker.leftEdge);
+    if(row===-1)row=rowEnds.length;
+    rowEnds[row]=marker.leftEdge+marker.width;
+    marker.y=32+row*extinctionRowHeight;
+  }
+  return {markers,space:rowEnds.length*extinctionRowHeight};
+}
+
+function drawSkull(g,x,y){
+  g.save();g.translate(x,y);
+  g.lineWidth=1.4;g.lineCap='round';
+  g.beginPath();g.moveTo(-5,1.5);g.lineTo(5,6.5);g.moveTo(5,1.5);g.lineTo(-5,6.5);g.stroke();
+  g.beginPath();g.arc(0,-2,4.6,0,tau);g.fill();g.fillRect(-2.2,-1,4.4,4.6);
+  g.fillStyle=graphPaper;
+  g.beginPath();g.arc(-1.7,-2,1.05,0,tau);g.arc(1.7,-2,1.05,0,tau);g.fill();
+  g.restore();
+}
+
+function drawEndLabels(g,endpoints,right,top,bottom){
+  const gap=16;
+  let next=top+6;
+  endpoints.sort((a,b)=>a.y-b.y||a.species-b.species);
+  for(const point of endpoints){
+    point.labelY=Math.max(point.y,next);
+    next=point.labelY+gap;
+  }
+  next=bottom-6;
+  for(let i=endpoints.length-1;i>=0;i--){
+    const point=endpoints[i];
+    point.labelY=Math.min(point.labelY,next);
+    next=point.labelY-gap;
+  }
+  g.font=graphLabelFont;g.textAlign='left';g.textBaseline='middle';
+  for(const {x,y,labelY,species} of endpoints){
+    const {name,color}=SPECIES[species];
+    g.strokeStyle=color;g.lineWidth=1;
+    g.beginPath();g.moveTo(x,y);g.lineTo(right+4,labelY);g.lineTo(right+9,labelY);g.stroke();
+    g.fillStyle=graphInk;g.fillText(name,right+12,labelY);
+  }
+}
+
 export function drawGraph(canvas,sim,settings,windowScale,endTick,fit){
-  const w=canvas.clientWidth,h=canvas.clientHeight;if(!w || !h)return null;
-  const dpr=Math.min(2,devicePixelRatio||1);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
-  const g=canvas.getContext('2d');g.scale(dpr,dpr);
-  const left=w<500?50:68,right=18,top=37,bottom=43,width=w-left-right,height=h-top-bottom;
+  const w=canvas.clientWidth;if(!w||!canvas.clientHeight)return null;
+  const g=canvas.getContext('2d');
+  const left=w<500?44:68,right=w-(w<500?86:104),width=right-left;
   const span=fit?Math.max(1,sim.tick):Math.max(1,Math.floor(width*windowScale));
   const end=endTick===null?sim.tick:Math.max(Math.min(span,sim.tick),Math.min(sim.tick,endTick));
   const start=Math.max(0,end-span),domainEnd=fit?Math.max(1,end):Math.max(span,end);
+  const xAt=tick=>left+(tick-start)/(domainEnd-start)*width;
+  const {extinctions}=sim.history;
+  const {markers,space}=positionExtinctions(g,extinctions,settings.series,start,end,xAt,left,right);
+  canvas.parentElement.style.setProperty('--extinction-space',space+'px');
+  const h=canvas.clientHeight,top=37+space,bottom=h-43,height=bottom-top;
+  const dpr=Math.min(2,devicePixelRatio||1);
+  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  g.scale(dpr,dpr);
   const rows=sim.history.range(start,end,width);
   if(end===sim.tick&&rows.at(-1)?.[0]!==end)rows.push([end,...sim.counts]);
   let maximum=1;
@@ -130,16 +197,57 @@ export function drawGraph(canvas,sim,settings,windowScale,endTick,fit){
   g.font='12px monospace';g.fillStyle='#63715f';g.textAlign='left';g.fillText('Population',left,17);
   for(let i=0;i<=4;i++){
     const y=top+i*height/4;g.textAlign='right';g.fillText(Math.round(maximum*(1-i/4)).toLocaleString(),left-10,y+4);
-    g.strokeStyle='#d9ddce';g.setLineDash([4,5]);g.beginPath();g.moveTo(left,y);g.lineTo(w-right,y);g.stroke();
+    g.strokeStyle='#d9ddce';g.setLineDash([4,5]);g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke();
   }
-  const divisions=w<500?3:6;
+  const divisions=w<500?2:6;
   for(let i=0;i<=divisions;i++){const x=left+i*width/divisions;g.textAlign=i===divisions?'right':'center';g.fillText(Math.round(start+i*(domainEnd-start)/divisions).toLocaleString(),x,h-23);}
-  g.setLineDash([]);g.textAlign='center';g.fillText('Simulation tick',left+width/2,h-3);
-  for(let s=0;s<SPECIES.length;s++){
-    if(!settings.series[s])continue;
-    g.strokeStyle=SPECIES[s].color;g.fillStyle=SPECIES[s].color;g.lineWidth=2;g.lineJoin='round';g.beginPath();let x,y;
-    rows.forEach((row,i)=>{x=left+(row[0]-start)/(domainEnd-start)*width;y=top+height*(1-row[s+1]/maximum);if(i)g.lineTo(x,y);else g.moveTo(x,y);});
-    g.stroke();if(rows.length){g.beginPath();g.arc(x,y,2.7,0,tau);g.fill();}
+  g.textAlign='center';g.fillText('Simulation tick',left+width/2,h-3);
+  g.globalAlpha=.7;g.setLineDash([4,4]);
+  const drawnMarkers=new Set();
+  for(const {anchor,color} of markers){
+    if(drawnMarkers.has(anchor))continue;
+    drawnMarkers.add(anchor);
+    g.strokeStyle=color;
+    g.beginPath();g.moveTo(anchor,top);g.lineTo(anchor,bottom);g.stroke();
   }
-  return {span,end};
+  g.globalAlpha=1;g.setLineDash([]);
+
+  const endpoints=[];
+  for(const [species,{color}] of SPECIES.entries()){
+    const extinction=extinctions[species];
+    if(!settings.series[species]||extinction?.tick<start)continue;
+    g.strokeStyle=color;g.fillStyle=color;g.lineWidth=2;g.lineJoin='round';g.beginPath();
+    let x,y;
+    for(const row of rows){
+      if(extinction&&row[0]>=extinction.tick)break;
+      const count=row[species+1];
+      if(count===undefined)continue;
+      const nextX=xAt(row[0]), nextY=top+height*(1-count/maximum);
+      if(x===undefined)g.moveTo(nextX,nextY);else g.lineTo(nextX,nextY);
+      x=nextX;y=nextY;
+    }
+    if(extinction&&extinction.tick<=end){
+      const endX=xAt(extinction.tick);
+      if(x!==undefined)g.lineTo(endX,bottom);
+      x=endX;y=bottom;
+    }else if(x!==undefined){
+      endpoints.push({x,y,species});
+    }
+    g.stroke();
+    if(x!==undefined){g.beginPath();g.arc(x,y,2.7,0,tau);g.fill();}
+  }
+
+  g.font=graphLabelFont;g.textAlign='left';g.textBaseline='middle';g.lineWidth=1;
+  for(const {anchor,leftEdge,width:labelWidth,y,color} of markers){
+    const labelAnchor=Math.max(leftEdge+5,Math.min(leftEdge+labelWidth-5,anchor));
+    g.strokeStyle=color;
+    g.beginPath();g.moveTo(labelAnchor,y+8);g.lineTo(anchor,top);g.stroke();
+  }
+  for(const {leftEdge,width:labelWidth,y,text,color} of markers){
+    g.fillStyle=graphPaper;g.fillRect(leftEdge,y-8,labelWidth,16);
+    g.fillStyle=color;g.strokeStyle=color;drawSkull(g,leftEdge+9,y);
+    g.fillStyle=graphInk;g.fillText(text,leftEdge+19,y,labelWidth-24);
+  }
+  drawEndLabels(g,endpoints,right,top,bottom);
+  return {span,end,width,extinctions:markers};
 }

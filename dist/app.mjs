@@ -9,6 +9,7 @@ const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.
 const defaults=()=>({paused:false,speed:1,life:true,terrain:true,fertility:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
 const mapLayerControls=[['terrainCheck','terrain'],['fertilityCheck','fertility'],['lifeCheck','life'],['labelCheck','labels']];
 let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,building=false;
+let graphWidth=0;
 let nextMaxRefresh=0;
 const newSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const waitFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
@@ -94,8 +95,12 @@ function setView(view){
 }
 function renderGraph(){
   if(!sim||settings.view!=='graph')return;
-  const bounds=drawGraph($('graph'),sim,settings,settings.scale,graphEnd,settings.fit);
+  const graph=$('graph');
+  const bounds=drawGraph(graph,sim,settings,settings.scale,graphEnd,settings.fit);
   if(!bounds)return;
+  graphWidth=bounds.width;
+  const extinctions=bounds.extinctions.map(({name,tickText,estimated})=>name+' extinct '+(estimated?'by':'at')+' tick '+tickText+'.').join(' ');
+  graph.setAttribute('aria-label','Species population by simulation tick.'+(extinctions?' '+extinctions:''));
   $('timeline').max=sim.tick;$('timeline').min=Math.min(bounds.span,sim.tick);$('timeline').value=bounds.end;
   $('timeline').disabled=bounds.span>=sim.tick;$('zoomIn').disabled=!settings.fit&&settings.scale<=1;
   for(const b of $('graphLegend').children)b.setAttribute('aria-pressed',settings.series[+b.dataset.series]);
@@ -205,7 +210,7 @@ $('confirmReset').onclick=()=>{
   $('resetDialog').close();settings=defaults();setView('atlas');void start(newSeed(),null);
 };
 function zoom(factor){
-  const width=Math.max(1,$('graph').clientWidth-86);
+  const width=Math.max(1,graphWidth);
   const current=settings.fit?sim.tick/width:settings.scale;
   settings.scale=Math.min(4**16,Math.max(1,current*factor));settings.fit=false;renderGraph();saveMeta();
 }
