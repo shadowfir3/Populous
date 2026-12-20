@@ -37,6 +37,7 @@ const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
 const preySearchRadius={land:64,water:50,both:64};
 const foodThreshold=100/3;
 const longRangeHunger=foodThreshold/2;
+const predatorDetectionRadius=8;
 export const SPECIES=[];
 for(const spec of roster){
   const prey=spec.prey.map(id=>speciesIndex.get(id));
@@ -46,6 +47,10 @@ for(const spec of roster){
   SPECIES.push({...spec,prey,level,starvationGrace,breed});
 }
 const feedingOrder=SPECIES.map((_,index)=>index).reverse();
+const predatorsBySpecies=SPECIES.map(()=>[]);
+for(const [predator,{prey}] of SPECIES.entries()){
+  for(const species of prey)predatorsBySpecies[species].push(predator);
+}
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 function offset(p,dx,dy) {
   const x=p%SIZE+dx, y=Math.floor(p/SIZE)+dy;
@@ -199,18 +204,19 @@ export class Simulation {
     if(patch[0]===0) return 0;
     return Math.min(capacity,patch[0]+Math.floor((this.tick-patch[1])/BIOMES[biome].recovery));
   }
-  nearest(a,species,radius,eligible=()=>true) {
-    const ax=a.pos%SIZE, ay=Math.floor(a.pos/SIZE), bx=Math.floor(ax/bucketWidth), by=Math.floor(ay/bucketWidth);
+  nearest(a,species,radius,eligible=b=>fits(a.species,this.world.terrain[b.pos])) {
+    const ax=a.pos%SIZE, ay=Math.floor(a.pos/SIZE);
     let best=null, distance=radius*radius;
-    const reach=Math.ceil(radius/bucketWidth);
-    const minX=Math.max(0,bx-reach), maxX=Math.min(columns-1,bx+reach);
-    const minY=Math.max(0,by-reach), maxY=Math.min(columns-1,by+reach);
+    const minX=Math.max(0,Math.floor((ax-radius)/bucketWidth));
+    const maxX=Math.min(columns-1,Math.floor((ax+radius)/bucketWidth));
+    const minY=Math.max(0,Math.floor((ay-radius)/bucketWidth));
+    const maxY=Math.min(columns-1,Math.floor((ay+radius)/bucketWidth));
     const bucketCount=(maxX-minX+1)*(maxY-minY+1);
     const consider=b=>{
       if(a===b)return;
       const dx=b.pos%SIZE-ax,dy=Math.floor(b.pos/SIZE)-ay,d=dx*dx+dy*dy;
       if(d>distance||(d===distance&&best&&b.id>=best.id))return;
-      if(!eligible(b)||!fits(a.species,this.world.terrain[b.pos]))return;
+      if(!eligible(b))return;
       best=b;distance=d;
     };
     for(const s of species){
@@ -228,19 +234,60 @@ export class Simulation {
     }
     return best;
   }
+  nearbyPredator(a){
+    const predators=predatorsBySpecies[a.species];
+    if(a.saturation===0||!predators.length)return null;
+    const biome=this.world.terrain[a.pos];
+    return this.nearest(a,predators,predatorDetectionRadius,b=>fits(b.species,biome));
+  }
+  canMove(a,p){
+    return p>=0&&fits(a.species,this.world.terrain[p])&&!this.cells[a.species].has(p);
+  }
+  flee(a,predator,steps){
+    const predatorX=predator.pos%SIZE,predatorY=Math.floor(predator.pos/SIZE);
+    while(steps-->0){
+      const dx=a.pos%SIZE-predatorX,dy=Math.floor(a.pos/SIZE)-predatorY;
+      const opposite=offset(a.pos,Math.sign(dx),Math.sign(dy));
+      if(this.canMove(a,opposite)){
+        this.move(a,opposite);
+        continue;
+      }
+
+      // When blocked or sharing a tile with the predator, choose a legal step that gains distance.
+      let destination=a.pos,bestDistance=dx*dx+dy*dy;
+      const start=this.rand(dirs.length);
+      for(let i=0;i<dirs.length;i++){
+        const [stepX,stepY]=dirs[(start+i)%dirs.length];
+        const distance=(dx+stepX)**2+(dy+stepY)**2;
+        if(distance<=bestDistance)continue;
+        const p=offset(a.pos,stepX,stepY);
+        if(!this.canMove(a,p))continue;
+        destination=p;bestDistance=distance;
+      }
+      if(destination===a.pos)break;
+      this.move(a,destination);
+    }
+  }
   richerNeighbor(a) {
     let best=a.pos, food=this.fertility(best);
     if(food>=Math.ceil(100-a.saturation))return best;
     const start=this.rand(dirs.length);
     for(let i=0;i<dirs.length;i++){
       const p=offset(a.pos,...dirs[(start+i)%dirs.length]);
-      if(p<0||!fits(a.species,this.world.terrain[p])||this.cells[a.species].has(p))continue;
+      if(!this.canMove(a,p))continue;
       const available=this.fertility(p);
       if(available>food){best=p;food=available;}
     }
     return best;
   }
   travel(a) {
+    const predator=this.nearbyPredator(a);
+    let steps=Math.floor(a.movementSpeed+this.random.next());
+    if(predator){
+      a.fledOn=this.tick;
+      this.flee(a,predator,steps);
+      return;
+    }
     const spec=SPECIES[a.species], hungry=a.hungry;
     const forage=hungry&&!spec.prey.length;
     let target;
@@ -249,8 +296,7 @@ export class Simulation {
       const radius=spec.apex&&a.saturation<longRangeHunger?localRadius*8:localRadius;
       target=this.nearest(a,spec.prey,radius);
     }
-    if(!target && a.ready) target=this.nearest(a,[a.species],25,b=>b.ready);
-    let steps=Math.floor(a.movementSpeed+this.random.next());
+    if(!target && a.ready) target=this.nearest(a,[a.species],25,b=>b.ready&&b.fledOn!==this.tick);
     while(steps-->0){
       if(forage){
         const p=this.richerNeighbor(a);
@@ -267,10 +313,10 @@ export class Simulation {
         [dx,dy]=dirs[this.rand(8)];
       }
       let p=offset(a.pos,dx,dy);
-      if(p<0 || !fits(a.species,this.world.terrain[p]) || this.cells[a.species].has(p)){
+      if(!this.canMove(a,p)){
         const dir=dirs[this.rand(8)];p=offset(a.pos,...dir);
       }
-      if(p>=0&&fits(a.species,this.world.terrain[p])&&!this.cells[a.species].has(p))this.move(a,p);
+      if(this.canMove(a,p))this.move(a,p);
     }
   }
   feed(a){
@@ -319,11 +365,14 @@ export class Simulation {
       }
     }
     for(const a of current){
-      if(!a.ready||a.health<=0)continue;
+      if(!a.ready||a.fledOn===this.tick)continue;
       const start=this.rand(8);
       for(let i=0;i<8;i++){
         const other=this.cells[a.species].get(offset(a.pos,...dirs[(start+i)%8]));
-        if(other?.ready){this.birth(a,other);break;}
+        if(!other?.ready||other.fledOn===this.tick)continue;
+        if(this.nearbyPredator(a))break;
+        if(this.nearbyPredator(other))continue;
+        this.birth(a,other);break;
       }
     }
     this.animals=this.animals.filter(a=>a.health>0);

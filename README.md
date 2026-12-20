@@ -22,8 +22,9 @@ The browser or installed app saves your world on the device.
 
 | Rule | What happens |
 |---|---|
-| Food first | Below one-third satiety, predators seek prey and grazers seek richer tiles. A predator eats one prey animal on its tile and refills its satiety. A grazer consumes local fertility. |
-| Breeding second | At one-third satiety or higher, a healthy adult with zero cooldown can seek an eligible mate of the same species. Both parents spend 20 satiety after a successful birth. |
+| Flight | A lifeform with positive satiety flees the nearest predator that can eat it within eight tiles and skips breeding that tick. A starving lifeform keeps seeking food. |
+| Food | Below one-third satiety, predators seek prey and grazers seek richer tiles unless they are fleeing. A predator eats one prey animal on its tile and refills its satiety. A grazer consumes local fertility. |
+| Breeding | At one-third satiety or higher, a healthy adult with zero cooldown can seek an eligible mate of the same species. Both parents spend 20 satiety after a successful birth. |
 | Breeding cooldown | Grazers have species-specific cooldowns. Predators wait 145 ticks at level 3, plus 22 ticks for each higher level. |
 | Survival | Predators get two extra ticks at zero satiety per level above grazers before losing health. Severely hungry lions, sharks, and humans search up to eight times farther. |
 | Habitat | Land and aquatic species stay in their habitat. Humans use both. Each tile holds at most one individual of each species. |

@@ -233,6 +233,74 @@ test('a predator seeks food below one-third satiety and seeks a mate at or above
     assert.equal(sim.counts[deer],dx>0?0:1);
   }
 });
+test('prey flee and skip breeding even if a mate stays adjacent',()=>{
+  const [deer,lion]=['gazelle','lion'].map(species);
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(2);
+  const animals=[ready(1,deer,p),ready(2,deer,p+1),[3,lion,p+3+2*SIZE,0,100,85,200]];
+  const sim=new Simulation({...world,terrain},{tick:0,nextId:4,random:42,animals,patches:[],history:[]});
+  sim.random.next=()=>.25;
+  const [first,second,predator]=sim.animals;
+
+  sim.step();
+  assert.equal(first.pos,p-1-SIZE);
+  assert.equal(second.pos,p-SIZE);
+  assert.equal(sim.counts[deer],2);
+
+  sim.move(predator,p+100);
+  sim.step();
+  assert.equal(sim.counts[deer],3);
+});
+test('a water predator interrupts hunting until the prey reaches zero satiety',()=>{
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(WATER_BIOME);
+  const [fish,squid,shrimp,shark]=['lanternfish','squid','krill','shark'].map(species);
+  const sim=empty({...world,terrain});
+  sim.spawn(fish,p);sim.spawn(shrimp,p+4);sim.spawn(squid,p+8);
+  const [animal,,predator]=sim.animals;
+  sim.random.next=()=>.25;
+  animal.saturation=5;
+  sim.travel(animal);
+  assert.equal(animal.pos,p-1);
+
+  sim.move(animal,p);
+  animal.saturation=0;
+  sim.travel(animal);
+  assert.equal(animal.pos,p+1);
+
+  sim.move(animal,p);
+  sim.remove(predator);
+  sim.spawn(shark,p+2);
+  animal.saturation=5;
+  sim.travel(animal);
+  assert.equal(animal.pos,p+1);
+});
+test('fleeing takes a legal step that gains distance when the direct retreat is blocked',()=>{
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(2);
+  for(const d of [-SIZE,0,SIZE])terrain[p-1+d]=WATER_BIOME;
+  const sim=empty({...world,terrain});
+  sim.spawn(species('gazelle'),p);sim.spawn(species('lion'),p+2);
+  sim.random.next=()=>.25;
+  sim.travel(sim.animals[0]);
+  assert.equal(sim.animals[0].pos,p+SIZE);
+});
+test('prey detect an amphibious predator on the other side of a shore',()=>{
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(WATER_BIOME);
+  terrain[p+1]=2;
+  const sim=empty({...world,terrain});
+  sim.spawn(species('shark'),p);sim.spawn(species('human'),p+1);
+  sim.random.next=()=>.25;
+  sim.travel(sim.animals[0]);
+  assert.equal(sim.animals[0].pos,p-2);
+});
+test('a predator that arrives after movement can still stop a birth',()=>{
+  const [deer,lion]=['gazelle','lion'].map(species);
+  const p=450*SIZE+100,terrain=new Uint8Array(CELLS).fill(2);
+  const animals=[ready(1,deer,p),ready(2,deer,p+1),[3,lion,p+100,0,100,85,200]];
+  const sim=new Simulation({...world,terrain},{tick:0,nextId:4,random:42,animals,patches:[],history:[]});
+  const travel=sim.travel.bind(sim);
+  sim.travel=a=>a.species===lion?sim.move(a,p+3):travel(a);
+  sim.step();
+  assert.equal(sim.counts[deer],2);
+});
 test('predator births set a cooldown that increases with food-chain level',()=>{
   const p=450*SIZE+100;
   for(const [id,biome,cooldown] of [['lion',2,145],['squid',WATER_BIOME,189],['human',2,255]]){
