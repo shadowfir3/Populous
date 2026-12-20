@@ -9,6 +9,7 @@ const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.
 const defaults=()=>({paused:false,speed:1,life:true,terrain:true,fertility:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
 const mapLayerControls=[['terrainCheck','terrain'],['fertilityCheck','fertility'],['lifeCheck','life'],['labelCheck','labels']];
 let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,building=false;
+let nextMaxRefresh=0;
 const newSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const waitFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
 function read(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
@@ -103,7 +104,7 @@ function refresh(){
   const extinct=sim.animals.length===0,paused=settings.paused||extinct;
   $('pause').innerHTML=icon(paused?'play':'pause')+(paused?'Resume':'Pause');$('pause').disabled=extinct;
   $('live').classList.toggle('idle',paused);$('live').lastElementChild.textContent=extinct?'Extinct':paused?'Paused':'Running';
-  for(const b of document.querySelectorAll('[data-speed]')){const selected=+b.dataset.speed===settings.speed;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',selected);}
+  for(const b of document.querySelectorAll('[data-speed]')){const selected=b.dataset.speed===String(settings.speed);b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',selected);}
   $('master').setAttribute('aria-pressed',settings.life);
   for(const [id,key] of mapLayerControls)$(id).checked=settings[key];
   for(const b of document.querySelectorAll('[data-species]')){
@@ -120,9 +121,24 @@ function stopTimer(){clearTimeout(timer);timer=null;}
 function schedule(){
   stopTimer();
   if(!sim || building || settings.paused || !sim.animals.length || $('resetDialog').open || document.hidden)return;
+  const max=settings.speed==='max';
   timer=setTimeout(()=>{
-    sim.step();refresh();saveMeta();if(sim.tick%48===0 || !sim.animals.length)void checkpoint();schedule();
-  },680/settings.speed);
+    // At Max speed, run a short burst of complete ticks before yielding to the browser.
+    const deadline=performance.now()+8;
+    let checkpointDue;
+    do{
+      sim.step();
+      checkpointDue=sim.tick%48===0||!sim.animals.length;
+    }while(max&&!checkpointDue&&performance.now()<deadline);
+
+    const now=performance.now();
+    if(!max||checkpointDue||now>=nextMaxRefresh){
+      refresh();saveMeta();
+      nextMaxRefresh=now+33;
+    }
+    if(checkpointDue)void checkpoint();
+    schedule();
+  },max?0:680/settings.speed);
 }
 async function start(seed,meta){
   building=true;stopTimer();$('dashboard').inert=true;$('graphView').inert=true;
@@ -160,7 +176,10 @@ for(const [id,key] of mapLayerControls){
 }
 $('master').onclick=()=>{settings.life=!settings.life;refresh();saveMeta();};
 $('pause').onclick=()=>{settings.paused=!settings.paused;refresh();saveMeta();schedule();if(settings.paused)void checkpoint();};
-for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{settings.speed=+b.dataset.speed;refresh();saveMeta();schedule();};
+for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{
+  settings.speed=b.dataset.speed==='max'?'max':Number(b.dataset.speed);
+  refresh();saveMeta();schedule();
+};
 $('atlasTab').onclick=()=>{if(!building)setView('atlas');};$('graphTab').onclick=()=>{if(!building)setView('graph');};
 $('newWorld').onclick=()=>{if(building)return;stopTimer();$('resetDialog').showModal();};
 $('cancelReset').onclick=()=>$('resetDialog').close();

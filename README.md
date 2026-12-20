@@ -6,7 +6,7 @@ Populous simulates eight animal groups in each habitat, with one human populatio
 
 From the repository root, run `python3 -m http.server 3000` and open [Populous on localhost](http://localhost:3000). All simulation, rendering, and storage run in the browser.
 
-The atlas has terrain, fertility, label, and lifeform overlays, a per-species census, and a separate population graph. The green fertility layer is visible by default and can be toggled in **Layers**. Brighter green indicates more food. Use the time controls to pause or advance at 1×, 2×, or 4×. New world replaces the current session after confirmation.
+The atlas has terrain, fertility, label, and lifeform overlays, a per-species census, and a separate population graph. The green fertility layer is visible by default and can be toggled in **Layers**. Brighter green indicates more food. Use the time controls to pause or advance at 1×, 2×, 4×, or Max. Max advances in short bursts with no deliberate delay between ticks. New world replaces the current session after confirmation.
 
 ## GitHub Pages and iOS
 

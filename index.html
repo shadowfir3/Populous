@@ -143,7 +143,7 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
   </section>
   <aside>
    <section class="panel controls"><div class="panelhead"><div class="titlegroup"><i data-icon="clock"></i><h2>Time controls</h2></div><span class="tick" id="tick">Tick 0</span></div>
-   <div class="playback"><button class="pause" id="pause"><i data-icon="pause"></i>Pause</button><div class="speeds" aria-label="Simulation speed"><button data-speed="1" class="selected" aria-pressed="true">1×</button><button data-speed="2" aria-pressed="false">2×</button><button data-speed="4" aria-pressed="false">4×</button></div></div></section>
+   <div class="playback"><button class="pause" id="pause"><i data-icon="pause"></i>Pause</button><div class="speeds" aria-label="Simulation speed"><button data-speed="1" class="selected" aria-pressed="true">1×</button><button data-speed="2" aria-pressed="false">2×</button><button data-speed="4" aria-pressed="false">4×</button><button data-speed="max" aria-pressed="false">Max</button></div></div></section>
    <section class="panel census"><div class="panelhead"><div class="titlegroup"><i data-icon="leaf"></i><h2>Species census</h2></div><button id="master" class="eye" aria-label="Show all lifeforms" aria-pressed="true" title="Toggle all lifeforms"><i data-icon="eye"></i></button></div>
    <div class="censusbody"><div class="total"><div><div class="overline">Total population</div><strong id="total">0</strong></div><canvas id="spark" width="116" height="44" aria-label="Recent total population"></canvas></div><div id="groups"></div></div></section>
    <section class="panel biomelegend"><div class="panelhead"><div class="titlegroup"><i data-icon="layers"></i><h2>Biome key</h2></div></div><div id="biomes"></div></section>
@@ -1323,6 +1323,7 @@ var timer = null;
 var graphEnd = null;
 var checkpointJob = null;
 var building = false;
+var nextMaxRefresh = 0;
 var newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 var waitFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 function read(key) {
@@ -1463,7 +1464,7 @@ function refresh() {
   $("live").classList.toggle("idle", paused);
   $("live").lastElementChild.textContent = extinct ? "Extinct" : paused ? "Paused" : "Running";
   for (const b of document.querySelectorAll("[data-speed]")) {
-    const selected = +b.dataset.speed === settings.speed;
+    const selected = b.dataset.speed === String(settings.speed);
     b.classList.toggle("selected", selected);
     b.setAttribute("aria-pressed", selected);
   }
@@ -1490,13 +1491,23 @@ function stopTimer() {
 function schedule() {
   stopTimer();
   if (!sim || building || settings.paused || !sim.animals.length || $("resetDialog").open || document.hidden) return;
+  const max = settings.speed === "max";
   timer = setTimeout(() => {
-    sim.step();
-    refresh();
-    saveMeta();
-    if (sim.tick % 48 === 0 || !sim.animals.length) void checkpoint();
+    const deadline = performance.now() + 8;
+    let checkpointDue;
+    do {
+      sim.step();
+      checkpointDue = sim.tick % 48 === 0 || !sim.animals.length;
+    } while (max && !checkpointDue && performance.now() < deadline);
+    const now = performance.now();
+    if (!max || checkpointDue || now >= nextMaxRefresh) {
+      refresh();
+      saveMeta();
+      nextMaxRefresh = now + 33;
+    }
+    if (checkpointDue) void checkpoint();
     schedule();
-  }, 680 / settings.speed);
+  }, max ? 0 : 680 / settings.speed);
 }
 async function start(seed, meta2) {
   building = true;
@@ -1573,7 +1584,7 @@ $("pause").onclick = () => {
   if (settings.paused) void checkpoint();
 };
 for (const b of document.querySelectorAll("[data-speed]")) b.onclick = () => {
-  settings.speed = +b.dataset.speed;
+  settings.speed = b.dataset.speed === "max" ? "max" : Number(b.dataset.speed);
   refresh();
   saveMeta();
   schedule();
