@@ -16,19 +16,18 @@ test('water stays below one fifth across seeds and the grid contains all seven b
     assert.ok(w.counts[WATER_BIOME]<=CELLS/5);assert.ok(w.counts.every(n=>n>0));
   }
 });
-test('fertility starts at one per fertile tile, with seeded dot densities by biome',()=>{
+test('flora starts at one unit per seeded tile, with dot densities by biome',()=>{
   const ceilings=[10.2,47.1,51,27.9,11.4,54,48];
   const expectedDensities=[.04,.65,1,.32,.08,1,1];
   const min=BIOMES.map(()=>Infinity),max=BIOMES.map(()=>0);
   const fertile=BIOMES.map(()=>0);
   const sim=empty();
   for(let p=0;p<CELLS;p++){
-    const biome=world.terrain[p],food=world.capacity[p];
-    assert.equal(sim.fertility(p),food>0?1:0);
-    if(!food)continue;
-    fertile[biome]++;
-    min[biome]=Math.min(min[biome],food);
-    max[biome]=Math.max(max[biome],food);
+    const biome=world.terrain[p],capacity=world.capacity[p];
+    assert.equal(sim.fertility(p),world.initialFlora[p]);
+    fertile[biome]+=world.initialFlora[p];
+    min[biome]=Math.min(min[biome],capacity);
+    max[biome]=Math.max(max[biome],capacity);
   }
   for(const [biome,ceiling] of ceilings.entries()){
     const density=fertile[biome]/world.counts[biome];
@@ -38,11 +37,13 @@ test('fertility starts at one per fertile tile, with seeded dot densities by bio
     assert.ok(max[biome]<=Math.round(ceiling),BIOMES[biome].name);
   }
   for(const biome of [2,5,WATER_BIOME])assert.ok(max[biome]>min[biome],BIOMES[biome].name);
-  assert.deepEqual(generateWorld(world.seed).capacity,world.capacity);
+  const regenerated=generateWorld(world.seed);
+  assert.deepEqual(regenerated.capacity,world.capacity);
+  assert.deepEqual(regenerated.initialFlora,world.initialFlora);
 });
-test('untouched fertile tiles recover from one, while the gaps between dots stay barren',()=>{
+test('flora grows at its biome rate and bare tiles have no spontaneous recovery',()=>{
   const sim=empty();
-  const barren=world.capacity.indexOf(0);
+  const barren=world.initialFlora.indexOf(0);
   const previousRecovery=[24,5,3,9,18,2,4];
   assert.deepEqual(BIOMES.map(b=>b.recovery),previousRecovery.map(ticks=>ticks*1.25));
   sim.tick=previousRecovery[world.terrain[land]];
@@ -53,6 +54,71 @@ test('untouched fertile tiles recover from one, while the gaps between dots stay
   sim.tick=1000;
   assert.equal(sim.fertility(land),world.capacity[land]);
   assert.equal(sim.fertility(barren),0);
+});
+const spreadMap=()=>({
+  seed:2,
+  terrain:new Uint8Array(CELLS).fill(2),
+  capacity:new Uint8Array(CELLS).fill(40),
+  initialFlora:new Uint8Array(CELLS)
+});
+test('the staggered flora scan visits every combination of x and y offsets over sixteen ticks',()=>{
+  const map=spreadMap(), targets=[];
+  for(let phase=0;phase<16;phase++){
+    const x=16+phase*8+phase%4, y=16+Math.floor(phase/4);
+    const p=y*SIZE+x;
+    targets.push(p);
+    map.initialFlora[p+1]=1;
+  }
+  const sim=empty(map);
+  sim.spawn(species('gazelle'),500*SIZE+500);
+  sim.travel=()=>{};
+  assert.deepEqual(sim.spreadDirection,[1,0]);
+  for(const [phase,p] of targets.entries()){
+    assert.ok(sim.step());
+    assert.equal(sim.fertility(p),1);
+    assert.ok(sim.fertility(p+1)>0);
+    for(const future of targets.slice(phase+1))assert.equal(sim.fertility(future),0);
+  }
+  assert.ok(targets.every(p=>sim.fertility(p)>0));
+});
+test('flora uses the destination probability and spreads only from the chosen same-habitat neighbor',()=>{
+  const map=spreadMap(), row=40*SIZE;
+  const [desert,grass,coast,water,wrongSide,edge]=[40,44,48,52,56,SIZE-1].map(x=>row+x);
+  map.terrain[desert]=map.terrain[grass+1]=4;
+  map.terrain[coast+1]=map.terrain[water]=WATER_BIOME;
+  for(const donor of [desert+1,grass+1,coast+1,water+1,wrongSide-1,edge+1])map.initialFlora[donor]=1;
+  const sim=empty(map), animalRandom=sim.random.state;
+  sim.tick=1;
+  sim.spreadFlora();
+  assert.equal(sim.fertility(grass),1);
+  for(const p of [desert,coast,water,wrongSide])assert.equal(sim.fertility(p),0);
+  sim.tick=4;
+  sim.spreadFlora();
+  assert.equal(sim.fertility(edge),0);
+  sim.tick=65;
+  sim.spreadFlora();
+  assert.equal(sim.fertility(desert),1);
+  assert.equal(sim.random.state,animalRandom);
+});
+test('legacy depletion migrates as bare and checkpoints retain newly established flora at capacity',()=>{
+  const map=spreadMap(), p=40*SIZE+40, bare=p+4, grazed=p+8;
+  for(const donor of [p+1,bare,grazed])map.initialFlora[donor]=1;
+  const previous={tick:64,nextId:1,random:42,animals:[],patches:[[bare,[0,20]],[grazed,[2,64]]],history:[]};
+  const sim=new Simulation(map,previous);
+  assert.equal(sim.fertility(p),0);
+  assert.equal(sim.fertility(bare),0);
+  assert.equal(sim.fertility(grazed),2);
+  sim.tick=65;
+  sim.spreadFlora();
+  assert.equal(sim.fertility(p),1);
+  assert.equal(sim.fertility(bare),0);
+  sim.tick=1000;
+  const saved=JSON.parse(JSON.stringify(sim.save()));
+  assert.deepEqual(saved.patches,[]);
+  const resumed=new Simulation(map,saved);
+  assert.deepEqual(resumed.spreadDirection,sim.spreadDirection);
+  assert.equal(resumed.fertility(p),map.capacity[p]);
+  assert.equal(resumed.fertility(bare),0);
 });
 test('both habitats have eight groups with a shared human apex and an eight-level food chain',()=>{
   for(const habitat of ['land','water']){
@@ -106,11 +172,11 @@ test('humans hunt in both habitats and feed before the sharks and lions they can
   assert.equal(sim.cells[human].get(water).saturation,100);
 });
 test('predators get two ticks of starvation grace per level above grazers',()=>{
+  const barren={...world,initialFlora:new Uint8Array(CELLS)};
   for(const [id,p,grace] of [['gazelle',land,0],['lion',land,2],['squid',water,6],['shark',water,10],['human',land,12]]){
-    const sim=empty();
+    const sim=empty(barren);
     sim.spawn(species(id),p);
     sim.travel=()=>{};
-    sim.patches.set(p,[0,0]);
     const [animal]=sim.animals;
     animal.saturation=0;
     for(let i=0;i<grace;i++){
@@ -252,18 +318,19 @@ test('end-of-tick predation follows the food chain and habitat-specific grazing 
   }
 });
 test('a hungry grazer favors a richer, unoccupied neighbor inside its habitat',()=>{
-  const terrain=world.terrain.slice(),capacity=world.capacity.slice();
+  const terrain=world.terrain.slice(),capacity=world.capacity.slice(),initialFlora=world.initialFlora.slice();
   const [across,occupied,richer]=[land-1,land+SIZE,land+1];
   for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++){
     const p=land+x+y*SIZE;
     terrain[p]=2;
     capacity[p]=6;
+    initialFlora[p]=1;
   }
   terrain[across]=WATER_BIOME;
   capacity[across]=80;
   capacity[occupied]=76;
   capacity[richer]=48;
-  const sim=empty({...world,terrain,capacity});
+  const sim=empty({...world,terrain,capacity,initialFlora});
   sim.tick=240;
   const gazelle=species('gazelle');
   sim.spawn(gazelle,land);

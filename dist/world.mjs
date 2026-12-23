@@ -43,6 +43,7 @@ export function generateWorld(seed) {
   const histogram=new Uint32Array(4096);
   const scale=0.0034, offset=10+random.next()*100;
   const terrain=new Uint8Array(CELLS), temperature=new Int8Array(CELLS), capacity=new Uint8Array(CELLS);
+  const initialFlora=new Uint8Array(CELLS);
   for(let y=0,p=0;y<SIZE;y++) {
     for(let x=0;x<SIZE;x++,p++) {
       const a=x*scale, b=y*scale;
@@ -73,9 +74,8 @@ export function generateWorld(seed) {
       const kind=e<level?WATER_BIOME:c<.13?0:c<.32?1:c<.53?2:c<.69?(wet>.58?2:3):c<.88?(wet>.53?5:4):(wet<.33?4:5);
       terrain[p]=kind; counts[kind]++;
       temperature[p]=Math.round(-19+53*c-9*(e/4095-.45));
-      if(fertilityRandom.next()<BIOMES[kind].fertilityDensity){
-        capacity[p]=Math.round(baseFertility[kind]*(.87+.13*wet));
-      }
+      capacity[p]=Math.round(baseFertility[kind]*(.87+.13*wet));
+      initialFlora[p]=fertilityRandom.next()<BIOMES[kind].fertilityDensity?1:0;
       const grain=(random.next()-.5)*12;
       const slope=relief[p]-relief[Math.max(0,p-(x>0?1:0)-(y>0?SIZE:0))];
       const ridge=relief[p]-e/4095*138;
@@ -97,5 +97,5 @@ export function generateWorld(seed) {
       const i=p*4;rgba[i]=r+tone;rgba[i+1]=g+tone;rgba[i+2]=b+tone;rgba[i+3]=255;
     }
   }
-  return {seed,terrain,temperature,capacity,rgba,counts};
+  return {seed,terrain,temperature,capacity,initialFlora,rgba,counts};
 }

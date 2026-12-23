@@ -4,7 +4,7 @@ Watch an ecosystem evolve on a living map. Fifteen groups, from plankton and rab
 
 ## Play
 
-- **World atlas** shows the biomes and lifeforms. Tap or hover over a tile to see its temperature and food. The green layer shows current fertility and can be toggled in **Layers**.
+- **World atlas** shows the biomes and lifeforms. Tap or hover over a tile to see its temperature, current food units, and maximum food units. Toggle the green **Plants & algae** layer in **Layers**.
 - **Species census** shows each group’s population and diet. Tap a group to show or hide its lifeforms on the atlas.
 - **Population graph** labels each population curve and marks extinctions with dashed lines and skull-and-crossbones. A tick marked **≈** comes from older, less detailed history. Tap a name in the legend to show or hide that group.
 - **Time controls** let you pause or run at **1×**, **2×**, **4×**, or **Max**. **New world** replaces the current map and population history after confirmation.
@@ -18,22 +18,46 @@ The browser or installed app saves your world on the device.
 3. Scroll to **Add to Home Screen**. If the action is missing, tap **Edit Actions** and add it there.
 4. Turn on **Open as Web App** if shown, then tap **Add**. Launch the Home Screen app online once to enable offline play.
 
-## How lifeforms work
+## Feeding
+
+Satiety drops each tick at a rate set by the species. Below one-third satiety, lifeforms seek food. A grazer favors a nearby tile in its habitat with more food. A predator approaches prey from its species’ diet. A lifeform with positive satiety that senses a predator within eight tiles tries to flee before pursuing food or a mate.
+
+Feeding happens after movement. A hungry grazer eats plants on land or algae in water from the tile it ends on. Each food unit restores one point of satiety, up to 100. A hungry predator eats one eligible prey animal on its tile and refills to 100. Predators feed before their prey. Feeding has no cooldown, even for the largest predators. Species have different hunger rates and starvation grace periods.
+
+## Flora growth and spread
+
+Flora means plants on land and algae in water. Every patch starts with one food unit. Grassland, jungle, and water start fully covered. Other biomes start with scattered patches. A patch with food adds one unit at its biome’s growth interval, up to a local cap adjusted for moisture. In grassland, jungle, and water the caps before the moisture adjustment are 51, 54, and 48.
+
+A tile with zero food, whether it started bare or was grazed clean, can turn green again through spread. Each world picks one of the eight neighboring directions from its seed and uses it for the entire run. An empty tile can receive flora only if its neighbor in that direction has food and both tiles are on land or both are in water. Edges stop spread. Lifeforms can occupy either tile.
+
+At the end of each tick, the simulation checks every fourth column on every fourth row. It shifts one column each tick and advances the row offset after every four ticks, so it checks every tile once in 16 ticks. If a checked tile has a suitable neighbor, the empty tile’s biome determines the chance of spread. Success adds one food unit to the empty tile. The neighbor keeps its food.
+
+| Biome | Starting coverage and spread chance | Ticks per food unit |
+|---|---:|---:|
+| Polar ice | 4% | 30 |
+| Boreal forest | 65% | 6.25 |
+| Grassland | 100% | 3.75 |
+| Steppe | 32% | 11.25 |
+| Desert | 8% | 22.5 |
+| Jungle | 100% | 2.5 |
+| Water | 100% | 5 |
+
+Growth is counted in whole food units on simulation ticks. The table’s spread chances apply per eligible check.
+
+## Breeding and survival
 
 | Rule | What happens |
 |---|---|
-| Flight | A lifeform with positive satiety flees the nearest predator that can eat it within eight tiles and skips breeding that tick. A starving lifeform keeps seeking food. |
-| Food | Below one-third satiety, predators seek prey and grazers seek richer tiles unless they are fleeing. A predator eats one prey animal on its tile and refills its satiety. A grazer consumes local fertility. |
-| Breeding | At one-third satiety or higher, a healthy adult with zero cooldown can seek an eligible mate of the same species. Both parents spend 20 satiety after a successful birth. |
+| Breeding | At one-third satiety or higher, a lifeform at least 12 ticks old with 50 health or more and zero cooldown can seek an eligible mate of the same species. Fleeing blocks breeding for that tick. Both parents spend 20 satiety after a successful birth. |
 | Breeding cooldown | Grazers have species-specific cooldowns. Predators wait 145 ticks at level 3, plus 22 ticks for each higher level. |
 | Survival | Predators get two extra ticks at zero satiety per level above grazers before losing health. Severely hungry lions, sharks, and humans search up to eight times farther. |
 | Roaming | Hungry lions, sharks, and humans without prey they can approach travel through their habitat in legs of up to 96 steps. They turn when blocked and resume hunting as soon as they find prey they can approach. |
 | Habitat | Land and aquatic species stay in their habitat. Humans use both. Each tile holds at most one individual of each species. |
-
-Fertility represents plants on land and algae in water. Grassland, Jungle, and Water start with one unit per tile. The other biomes have scattered fertile tiles, with fewer in deserts and polar ice. Food grows at a biome-specific rate up to the tile’s capacity. The current caps are 51 in grassland, 54 in jungle, and 48 in water before applying local moisture. A depleted tile stays barren.
 
 ## Develop
 
 Serve the repository root with `python3 -m http.server 3000` and open [Populous on localhost](http://localhost:3000). Run `npm test` for the simulation tests. If the build dependency is missing, run `npm ci`.
 
 Edit the sources in `dist/`, then run `npm run build` to regenerate the self-contained root `index.html`. GitHub Pages serves the root of `feature/earth-food-webs` under `/Populous/`.
+
+Checkpoint version 4 stores flora coverage and growth. Loading a version 3 checkpoint preserves the world, lifeforms, and any tiles already depleted to zero. Colonization can begin on the next tick.

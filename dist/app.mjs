@@ -4,7 +4,7 @@ import {icon,animalArt} from './art.mjs';
 import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
-const saveVersion=3;
+const saveVersion=4;
 const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.v'+saveVersion;
 const defaults=()=>({paused:false,speed:1,life:true,terrain:true,fertility:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
 const mapLayerControls=[['terrainCheck','terrain'],['fertilityCheck','fertility'],['lifeCheck','life'],['labelCheck','labels']];
@@ -235,7 +235,7 @@ function inspect(e){
   if(!sim||building)return;
   const box=$('canvaswrap').getBoundingClientRect(),px=e.clientX-box.left,py=e.clientY-box.top;
   const x=Math.max(0,Math.min(SIZE-1,Math.floor(px/box.width*SIZE))),y=Math.max(0,Math.min(SIZE-1,Math.floor(py/box.height*SIZE))),p=y*SIZE+x;
-  const pop=$('inspect');pop.innerHTML='<b>'+BIOMES[world.terrain[p]].name+'</b>'+x+', '+y+' · '+world.temperature[p]+' °C avg.<br>Fertility '+sim.fertility(p)+' / '+world.capacity[p];
+  const pop=$('inspect');pop.innerHTML='<b>'+BIOMES[world.terrain[p]].name+'</b>'+x+', '+y+' · '+world.temperature[p]+' °C avg.<br>Food units '+sim.fertility(p)+' / '+world.capacity[p];
   pop.hidden=false;pop.style.left=Math.max(3,Math.min(px+13,box.width-pop.offsetWidth-4))+'px';
   pop.style.top=Math.max(3,Math.min(py+13,box.height-pop.offsetHeight-4))+'px';
 }
@@ -246,17 +246,20 @@ window.addEventListener('resize',()=>{if(sim)sim.history.width=Math.max(sim.hist
 initializeUI();
 const validSession=(session,version)=>session?.version===version&&Number.isInteger(session.seed)&&Number.isSafeInteger(session.tick)&&session.tick>=0;
 const meta=read(metaKey);
+const previous=read('populous.session.v3');
 if(validSession(meta,saveVersion)){
   settings={...defaults(),...meta.settings};void start(meta.seed,meta);
+}else if(validSession(previous,3)){
+  settings={...defaults(),...previous.settings};void start(previous.seed,previous);
 }else{
-  const previous=read('populous.session.v2');
+  const legacy=read('populous.session.v2');
   const firstRun=read('populous.session.v1');
-  if(validSession(previous,2)){
+  if(validSession(legacy,2)){
     const fresh=defaults();
-    settings={...fresh,...previous.settings};
-    settings.visible=fresh.visible.map((value,i)=>previous.settings?.visible?.[i]??value);
-    settings.series=fresh.series.map((value,i)=>previous.settings?.series?.[i]??value);
-    void start(previous.seed,previous);
+    settings={...fresh,...legacy.settings};
+    settings.visible=fresh.visible.map((value,i)=>legacy.settings?.visible?.[i]??value);
+    settings.series=fresh.series.map((value,i)=>legacy.settings?.series?.[i]??value);
+    void start(legacy.seed,legacy);
   }else if(validSession(firstRun,1)){
     const fresh=defaults();
     settings={...fresh,...firstRun.settings,visible:fresh.visible,series:fresh.series};

@@ -38,10 +38,10 @@ export function drawFertility(canvas,sim){
     fertilityFrames.set(canvas,frame);
   }
   const {data}=frame.pixels;
-  const {capacity,terrain}=sim.world;
+  const {flora,world:{terrain}}=sim;
   const untouched=BIOMES.map((_,biome)=>sim.untouchedFertility(biome));
-  for(let p=0;p<capacity.length;p++){
-    data[p*4+3]=fertilityOpacity[Math.min(capacity[p],untouched[terrain[p]])];
+  for(let p=0;p<flora.length;p++){
+    data[p*4+3]=fertilityOpacity[Math.min(flora[p],untouched[terrain[p]])];
   }
   for(const p of sim.patches.keys())data[p*4+3]=fertilityOpacity[sim.fertility(p)];
   context.putImageData(frame.pixels,0,0);

@@ -53,6 +53,7 @@ for(const [predator,{prey}] of SPECIES.entries()){
   for(const species of prey)predatorsBySpecies[species].push(predator);
 }
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+const floraStride=4;
 function offset(p,dx,dy) {
   const x=p%SIZE+dx, y=Math.floor(p/SIZE)+dy;
   return x<0||y<0||x>=SIZE||y>=SIZE?-1:y*SIZE+x;
@@ -137,6 +138,19 @@ export class Simulation {
     this.world=world; this.random=rng(world.seed^872566);
     this.tick=saved?.tick??0;this.nextId=saved?.nextId??1;
     this.patches=new Map(saved?.patches);
+    this.spreadDirection=dirs[Math.floor(rng(world.seed^541305).next()*dirs.length)];
+    const flora=saved?.flora;
+    this.flora=world.capacity.map((capacity,p)=>{
+      const occupied=flora?(flora[p>>>5]>>>(p&31))&1:world.initialFlora[p];
+      return occupied?capacity:0;
+    });
+    if(!flora){
+      for(const [p,[amount]] of this.patches){
+        if(amount!==0)continue;
+        this.flora[p]=0;
+        this.patches.delete(p);
+      }
+    }
     this.history=new History(saved?.history,Math.max(historyWidth,saved?.historyWidth||0),saved?.extinctions);
     this.animals=[];this.cells=SPECIES.map(()=>new Map());this.buckets=SPECIES.map(()=>new Map());
     this.counts=Array(SPECIES.length).fill(0);
@@ -201,13 +215,32 @@ export class Simulation {
     return 1+Math.floor(this.tick/BIOMES[biome].recovery);
   }
   fertility(p){
-    const capacity=this.world.capacity[p];
+    const capacity=this.flora[p];
     if(!capacity)return 0;
     const biome=this.world.terrain[p];
     const patch=this.patches.get(p);
     if(!patch) return Math.min(capacity,this.untouchedFertility(biome));
-    if(patch[0]===0) return 0;
     return Math.min(capacity,patch[0]+Math.floor((this.tick-patch[1])/BIOMES[biome].recovery));
+  }
+  spreadFlora(){
+    const phase=(this.tick-1)%(floraStride**2);
+    const startX=phase%floraStride, startY=Math.floor(phase/floraStride);
+    const [dx,dy]=this.spreadDirection;
+    const {terrain,capacity}=this.world;
+    const random=rng(this.world.seed^this.tick^983654);
+    for(let y=startY;y<SIZE;y+=floraStride){
+      const sourceY=y+dy;
+      if(sourceY<0||sourceY>=SIZE)continue;
+      for(let x=startX;x<SIZE;x+=floraStride){
+        const p=y*SIZE+x, sourceX=x+dx;
+        if(this.flora[p]||sourceX<0||sourceX>=SIZE)continue;
+        const source=sourceY*SIZE+sourceX, biome=terrain[p];
+        if(!this.flora[source]||(biome===WATER_BIOME)!==(terrain[source]===WATER_BIOME))continue;
+        if(random.next()>=BIOMES[biome].fertilityDensity)continue;
+        this.flora[p]=capacity[p];
+        this.patches.set(p,[1,this.tick]);
+      }
+    }
   }
   nearest(a,species,radius,eligible=b=>fits(a.species,this.world.terrain[b.pos])) {
     const ax=a.pos%SIZE, ay=Math.floor(a.pos/SIZE);
@@ -382,7 +415,14 @@ export class Simulation {
       }
     }else{
       const food=this.fertility(a.pos), eaten=Math.min(food,Math.ceil(100-a.saturation));
-      if(eaten){this.patches.set(a.pos,[food-eaten,this.tick]);a.saturation=Math.min(100,a.saturation+eaten);}
+      if(!eaten)return;
+      const remaining=food-eaten;
+      if(remaining)this.patches.set(a.pos,[remaining,this.tick]);
+      else{
+        this.flora[a.pos]=0;
+        this.patches.delete(a.pos);
+      }
+      a.saturation=Math.min(100,a.saturation+eaten);
     }
   }
   birth(parent,mate){
@@ -429,6 +469,7 @@ export class Simulation {
       }
     }
     this.animals=this.animals.filter(a=>a.health>0);
+    this.spreadFlora();
     if(this.tick%96===0)this.prune();
     this.history.add(this.tick,this.counts);
     return true;
@@ -436,6 +477,10 @@ export class Simulation {
   prune(){for(const p of this.patches.keys())if(this.fertility(p)===this.world.capacity[p])this.patches.delete(p);}
   save(){
     this.prune();
-    return {tick:this.tick,nextId:this.nextId,random:this.random.state,animals:this.animals.map(a=>a.save()),patches:[...this.patches].sort((a,b)=>a[0]-b[0]),history:this.history.levels,historyWidth:this.history.width,extinctions:this.history.extinctions};
+    const flora=new Uint32Array(Math.ceil(this.flora.length/32));
+    for(let p=0;p<this.flora.length;p++){
+      if(this.flora[p])flora[p>>>5]|=1<<(p&31);
+    }
+    return {tick:this.tick,nextId:this.nextId,random:this.random.state,animals:this.animals.map(a=>a.save()),flora:Array.from(flora),patches:[...this.patches].sort((a,b)=>a[0]-b[0]),history:this.history.levels,historyWidth:this.history.width,extinctions:this.history.extinctions};
   }
 }
