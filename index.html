@@ -218,15 +218,18 @@ function noiseSource(random) {
     return top + (bottom - top) * sy;
   };
 }
+function legacyInitialFlora({ seed, terrain }) {
+  const random = rng(seed ^ 41738);
+  return terrain.map((biome) => random.next() < BIOMES[biome].fertilityDensity ? 1 : 0);
+}
 function generateWorld(seed) {
   const random = rng(seed), noise = noiseSource(random);
-  const fertilityRandom = rng(seed ^ 41738);
   const elevation = new Uint16Array(CELLS), relief = new Float32Array(CELLS);
+  const rockyRidges = new Uint8Array(CELLS);
   const wetness = new Uint8Array(CELLS), climate = new Uint8Array(CELLS);
   const histogram = new Uint32Array(4096);
   const scale = 34e-4, offset2 = 10 + random.next() * 100;
   const terrain = new Uint8Array(CELLS), temperature = new Int8Array(CELLS), capacity = new Uint8Array(CELLS);
-  const initialFlora = new Uint8Array(CELLS);
   for (let y = 0, p = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++, p++) {
       const a = x * scale, b = y * scale;
@@ -242,8 +245,10 @@ function generateWorld(seed) {
       climate[p] = clamp((1 - lat + 0.39 * (e - 0.5) + 0.22 * (noise(u * 1.8, v * 1.8 + 51) - 0.5) + 0.045 * (noise(a * 16, b * 16) - 0.5)) * 255, 0, 255);
       const fold = noise(u * 4.7 + 19, v * 4.7 + 7) + 0.31 * noise(u * 14.8, v * 14.8) + 0.095 * noise(u * 38, v * 38);
       const ridge = Math.pow(1 - Math.min(1, Math.abs(fold - 0.64) * 2.8), 3);
+      const ridgeHeight = ridge * clamp((e - 0.32) * 160, 0, 50);
       const detail = noise(u * 22, v * 22) + 0.45 * noise(u * 58 + 81, v * 58);
-      relief[p] = e * 138 + ridge * clamp((e - 0.32) * 160, 0, 50) + detail * (2.5 + ridge * 2.8);
+      relief[p] = e * 138 + ridgeHeight + detail * (2.5 + ridge * 2.8);
+      rockyRidges[p] = ridgeHeight >= 14 ? 1 : 0;
     }
   }
   const target = CELLS * (0.158 + random.next() * 0.039);
@@ -259,7 +264,6 @@ function generateWorld(seed) {
       counts[kind]++;
       temperature[p] = Math.round(-19 + 53 * c - 9 * (e / 4095 - 0.45));
       capacity[p] = Math.round(baseFertility[kind] * (0.87 + 0.13 * wet));
-      initialFlora[p] = fertilityRandom.next() < BIOMES[kind].fertilityDensity ? 1 : 0;
       const grain = (random.next() - 0.5) * 12;
       const slope = relief[p] - relief[Math.max(0, p - (x > 0 ? 1 : 0) - (y > 0 ? SIZE : 0))];
       const ridge = relief[p] - e / 4095 * 138;
@@ -267,6 +271,7 @@ function generateWorld(seed) {
       const color = base[kind];
       let r = color[0], g = color[1], b = color[2];
       if (kind === WATER_BIOME) {
+        rockyRidges[p] = 0;
         const depth = clamp((level - e) / 650, 0, 1);
         r = 147 - depth * 65;
         g = 187 - depth * 42;
@@ -297,7 +302,15 @@ function generateWorld(seed) {
       rgba[i + 3] = 255;
     }
   }
-  return { seed, terrain, temperature, capacity, initialFlora, rgba, counts };
+  const initialFlora = new Uint8Array(CELLS);
+  const floraNoise = noiseSource(rng(seed ^ 41738));
+  const thresholds = BIOMES.map(({ fertilityDensity }) => 0.08 + 0.51 * fertilityDensity);
+  for (let y = 0, p = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++, p++) {
+      if (!rockyRidges[p] && floraNoise(x / 14, y / 14) < thresholds[terrain[p]]) initialFlora[p] = 1;
+    }
+  }
+  return { seed, terrain, temperature, capacity, initialFlora, rockyRidges, rgba, counts };
 }
 
 // dist/simulation.mjs
@@ -309,7 +322,7 @@ var roster = [
     habitat: "land",
     color: "#bd813b",
     speed: 0.82,
-    breed: 248,
+    breedDelay: 24,
     hunger: 0.51,
     life: 800,
     initial: 450,
@@ -322,7 +335,7 @@ var roster = [
     habitat: "land",
     color: "#966334",
     speed: 0.75,
-    breed: 224,
+    breedDelay: 5,
     hunger: 0.47,
     life: 790,
     initial: 405,
@@ -335,7 +348,7 @@ var roster = [
     habitat: "land",
     color: "#797749",
     speed: 0.66,
-    breed: 268,
+    breedDelay: 48,
     hunger: 0.46,
     life: 910,
     initial: 350,
@@ -348,6 +361,7 @@ var roster = [
     habitat: "land",
     color: "#855e86",
     speed: 1.56,
+    breedDelay: 16,
     hunger: 0.19,
     life: 1190,
     initial: 63,
@@ -360,6 +374,7 @@ var roster = [
     habitat: "land",
     color: "#b46572",
     speed: 1.47,
+    breedDelay: 22,
     hunger: 0.18,
     life: 1260,
     initial: 58,
@@ -373,6 +388,7 @@ var roster = [
     color: "#bc562f",
     apex: true,
     speed: 1.55,
+    breedDelay: 38,
     hunger: 0.16,
     life: 1400,
     initial: 51,
@@ -385,7 +401,7 @@ var roster = [
     habitat: "water",
     color: "#348a86",
     speed: 0.58,
-    breed: 250,
+    breedDelay: 0,
     hunger: 0.74,
     life: 580,
     initial: 445,
@@ -398,7 +414,7 @@ var roster = [
     habitat: "water",
     color: "#c26964",
     speed: 0.78,
-    breed: 220,
+    breedDelay: 2,
     hunger: 0.67,
     life: 645,
     initial: 405,
@@ -411,6 +427,7 @@ var roster = [
     habitat: "water",
     color: "#426b9a",
     speed: 1.24,
+    breedDelay: 4,
     hunger: 0.15,
     life: 990,
     initial: 120,
@@ -423,6 +440,7 @@ var roster = [
     habitat: "water",
     color: "#5486a3",
     speed: 1.34,
+    breedDelay: 8,
     hunger: 0.115,
     life: 920,
     initial: 107,
@@ -435,6 +453,7 @@ var roster = [
     habitat: "water",
     color: "#62589c",
     speed: 1.65,
+    breedDelay: 13,
     hunger: 0.085,
     life: 1200,
     initial: 42,
@@ -447,6 +466,7 @@ var roster = [
     habitat: "water",
     color: "#3c656a",
     speed: 1.87,
+    breedDelay: 27,
     hunger: 0.075,
     life: 1490,
     initial: 30,
@@ -459,6 +479,7 @@ var roster = [
     habitat: "land",
     color: "#b97458",
     speed: 1.38,
+    breedDelay: 12,
     hunger: 0.12,
     life: 1200,
     initial: 35,
@@ -472,6 +493,7 @@ var roster = [
     color: "#3c5371",
     apex: true,
     speed: 1.82,
+    breedDelay: 48,
     hunger: 0.045,
     life: 1510,
     initial: 16,
@@ -485,6 +507,7 @@ var roster = [
     color: "#703e57",
     apex: true,
     speed: 1.55,
+    breedDelay: 30,
     hunger: 0.037,
     life: 1740,
     initial: 28,
@@ -497,12 +520,13 @@ var foodThreshold = 100 / 3;
 var longRangeHunger = foodThreshold / 2;
 var predatorDetectionRadius = 8;
 var roamingLegLength = 96;
+var baseBreedCooldown = 20;
 var SPECIES = [];
 for (const spec of roster) {
   const prey = spec.prey.map((id) => speciesIndex.get(id));
   const level = prey.length ? 1 + Math.max(...prey.map((index) => SPECIES[index].level)) : 2;
   const starvationGrace = 2 * (level - 2);
-  const breed = prey.length ? 145 + 22 * (level - 3) : spec.breed;
+  const breed = baseBreedCooldown + spec.breedDelay;
   SPECIES.push({ ...spec, prey, level, starvationGrace, breed });
 }
 var feedingOrder = SPECIES.map((_, index) => index).reverse();
@@ -512,6 +536,7 @@ for (const [predator, { prey }] of SPECIES.entries()) {
 }
 var dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 var floraStride = 4;
+var floraCycle = floraStride ** 2;
 function offset(p, dx, dy) {
   const x = p % SIZE + dx, y = Math.floor(p / SIZE) + dy;
   return x < 0 || y < 0 || x >= SIZE || y >= SIZE ? -1 : y * SIZE + x;
@@ -619,10 +644,10 @@ var Simulation = class {
     this.tick = saved?.tick ?? 0;
     this.nextId = saved?.nextId ?? 1;
     this.patches = new Map(saved?.patches);
-    this.spreadDirection = dirs[Math.floor(rng(world2.seed ^ 541305).next() * dirs.length)];
     const flora = saved?.flora;
+    const initialFlora = saved && !flora ? legacyInitialFlora(world2) : world2.initialFlora;
     this.flora = world2.capacity.map((capacity, p) => {
-      const occupied = flora ? flora[p >>> 5] >>> (p & 31) & 1 : world2.initialFlora[p];
+      const occupied = flora ? flora[p >>> 5] >>> (p & 31) & 1 : initialFlora[p];
       return occupied ? capacity : 0;
     });
     if (!flora) {
@@ -721,17 +746,19 @@ var Simulation = class {
     return Math.min(capacity, patch[0] + Math.floor((this.tick - patch[1]) / BIOMES[biome].recovery));
   }
   spreadFlora() {
-    const phase = (this.tick - 1) % floraStride ** 2;
+    const phase = (this.tick - 1) % floraCycle;
+    const cycle = Math.floor((this.tick - 1) / floraCycle);
     const startX = phase % floraStride, startY = Math.floor(phase / floraStride);
-    const [dx, dy] = this.spreadDirection;
-    const { terrain, capacity } = this.world;
+    const directionRandom = rng(this.world.seed ^ 541305 ^ cycle);
+    const [dx, dy] = dirs[Math.floor(directionRandom.next() * dirs.length)];
+    const { terrain, capacity, rockyRidges } = this.world;
     const random = rng(this.world.seed ^ this.tick ^ 983654);
     for (let y = startY; y < SIZE; y += floraStride) {
       const sourceY = y + dy;
       if (sourceY < 0 || sourceY >= SIZE) continue;
       for (let x = startX; x < SIZE; x += floraStride) {
         const p = y * SIZE + x, sourceX = x + dx;
-        if (this.flora[p] || sourceX < 0 || sourceX >= SIZE) continue;
+        if (this.flora[p] || rockyRidges[p] || sourceX < 0 || sourceX >= SIZE) continue;
         const source = sourceY * SIZE + sourceX, biome = terrain[p];
         if (!this.flora[source] || biome === WATER_BIOME !== (terrain[source] === WATER_BIOME)) continue;
         if (random.next() >= BIOMES[biome].fertilityDensity) continue;
@@ -1253,6 +1280,7 @@ function drawTerrain(canvas, world2) {
     const x = Math.floor(random.next() * SIZE), y = Math.floor(random.next() * SIZE), kind = world2.terrain[y * SIZE + x];
     if (kind === 1 || kind === 5) {
       const h = 2 + random.next() * 4;
+      if (world2.rockyRidges[y * SIZE + x]) continue;
       g.fillStyle = kind === 1 ? "rgba(44,74,53,.26)" : "rgba(29,67,46,.23)";
       if (kind === 1) {
         g.beginPath();

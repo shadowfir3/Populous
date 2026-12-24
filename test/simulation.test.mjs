@@ -4,9 +4,13 @@ import {BIOMES,CELLS,generateWorld,SIZE,WATER_BIOME} from '../dist/world.mjs';
 import {Simulation,History,SPECIES} from '../dist/simulation.mjs';
 
 const world=generateWorld(532179);
-const empty=(map=world)=>new Simulation(map,{tick:0,nextId:1,random:42,animals:[],patches:[],history:[]});
-const land=world.terrain.findIndex((b,i)=>b===2&&i>SIZE*2&&i%SIZE>5&&i%SIZE<SIZE-5&&world.terrain[i+1]===2);
-const water=world.terrain.indexOf(WATER_BIOME);
+function empty(map=world){
+  const flora=new Uint32Array(Math.ceil(CELLS/32));
+  for(let p=0;p<CELLS;p++)if(map.initialFlora[p])flora[p>>>5]|=1<<(p&31);
+  return new Simulation(map,{tick:0,nextId:1,random:42,animals:[],flora,patches:[],history:[]});
+}
+const land=world.terrain.findIndex((b,i)=>b===2&&world.initialFlora[i]&&i>SIZE*2&&i%SIZE>5&&i%SIZE<SIZE-5&&world.terrain[i+1]===2);
+const water=world.terrain.findIndex((b,i)=>b===WATER_BIOME&&world.initialFlora[i]);
 const species=id=>SPECIES.findIndex(s=>s.id===id);
 const ready=(id,s,p,age=20)=>[id,s,p,age,100,85,0];
 
@@ -16,30 +20,43 @@ test('water stays below one fifth across seeds and the grid contains all seven b
     assert.ok(w.counts[WATER_BIOME]<=CELLS/5);assert.ok(w.counts.every(n=>n>0));
   }
 });
-test('flora starts at one unit per seeded tile, with dot densities by biome',()=>{
+test('initial flora forms biome-weighted patches away from rocky ridges',()=>{
   const ceilings=[10.2,47.1,51,27.9,11.4,54,48];
-  const expectedDensities=[.04,.65,1,.32,.08,1,1];
+  const ranges=[[0,.05],[.16,.45],[.30,.80],[.04,.20],[.001,.05],[.30,.80],[.45,.85]];
   const min=BIOMES.map(()=>Infinity),max=BIOMES.map(()=>0);
   const fertile=BIOMES.map(()=>0);
-  const sim=empty();
+  const sim=new Simulation(world);
+  let grassNeighbors=0,greenGrassNeighbors=0,rockyTiles=0;
   for(let p=0;p<CELLS;p++){
     const biome=world.terrain[p],capacity=world.capacity[p];
     assert.equal(sim.fertility(p),world.initialFlora[p]);
+    if(world.rockyRidges[p]){
+      rockyTiles++;
+      assert.equal(world.initialFlora[p],0);
+      assert.notEqual(biome,WATER_BIOME);
+    }
+    if(biome===2&&world.initialFlora[p]&&p%SIZE<SIZE-1&&world.terrain[p+1]===2){
+      grassNeighbors++;
+      greenGrassNeighbors+=world.initialFlora[p+1];
+    }
     fertile[biome]+=world.initialFlora[p];
     min[biome]=Math.min(min[biome],capacity);
     max[biome]=Math.max(max[biome],capacity);
   }
   for(const [biome,ceiling] of ceilings.entries()){
     const density=fertile[biome]/world.counts[biome];
-    if(expectedDensities[biome]===1)assert.equal(density,1);
-    else assert.ok(Math.abs(density-expectedDensities[biome])<.015,BIOMES[biome].name);
+    const [lower,upper]=ranges[biome];
+    assert.ok(density>lower&&density<upper,BIOMES[biome].name);
     assert.ok(min[biome]>=Math.round(ceiling*.87),BIOMES[biome].name);
     assert.ok(max[biome]<=Math.round(ceiling),BIOMES[biome].name);
   }
+  assert.ok(rockyTiles>0);
+  assert.ok(greenGrassNeighbors/grassNeighbors>.85);
   for(const biome of [2,5,WATER_BIOME])assert.ok(max[biome]>min[biome],BIOMES[biome].name);
   const regenerated=generateWorld(world.seed);
   assert.deepEqual(regenerated.capacity,world.capacity);
   assert.deepEqual(regenerated.initialFlora,world.initialFlora);
+  assert.deepEqual(regenerated.rockyRidges,world.rockyRidges);
 });
 test('flora grows at its biome rate and bare tiles have no spontaneous recovery',()=>{
   const sim=empty();
@@ -59,39 +76,41 @@ const spreadMap=()=>({
   seed:2,
   terrain:new Uint8Array(CELLS).fill(2),
   capacity:new Uint8Array(CELLS).fill(40),
-  initialFlora:new Uint8Array(CELLS)
+  initialFlora:new Uint8Array(CELLS),
+  rockyRidges:new Uint8Array(CELLS)
 });
-test('the staggered flora scan visits every combination of x and y offsets over sixteen ticks',()=>{
+test('each 16-tick scan covers all x and y offsets using its own fixed direction',()=>{
   const map=spreadMap(), targets=[];
-  for(let phase=0;phase<16;phase++){
+  for(let i=0;i<32;i++){
+    const phase=i%16, cycle=Math.floor(i/16);
     const x=16+phase*8+phase%4, y=16+Math.floor(phase/4);
-    const p=y*SIZE+x;
-    targets.push(p);
-    map.initialFlora[p+1]=1;
+    const p=(y+cycle*8)*SIZE+x, donor=p+1+cycle*SIZE;
+    targets.push({p,donor});
+    map.initialFlora[donor]=1;
   }
   const sim=empty(map);
   sim.spawn(species('gazelle'),500*SIZE+500);
   sim.travel=()=>{};
-  assert.deepEqual(sim.spreadDirection,[1,0]);
-  for(const [phase,p] of targets.entries()){
+  for(const [i,{p,donor}] of targets.entries()){
     assert.ok(sim.step());
-    assert.equal(sim.fertility(p),1);
-    assert.ok(sim.fertility(p+1)>0);
-    for(const future of targets.slice(phase+1))assert.equal(sim.fertility(future),0);
+    assert.equal(sim.fertility(p),1,`tick ${sim.tick}`);
+    assert.ok(sim.fertility(donor)>0);
+    for(const future of targets.slice(i+1))assert.equal(sim.fertility(future.p),0);
   }
-  assert.ok(targets.every(p=>sim.fertility(p)>0));
+  assert.ok(targets.every(({p})=>sim.fertility(p)>0));
 });
-test('flora uses the destination probability and spreads only from the chosen same-habitat neighbor',()=>{
+test('flora uses the destination probability and cannot spread onto rock or across habitat boundaries',()=>{
   const map=spreadMap(), row=40*SIZE;
-  const [desert,grass,coast,water,wrongSide,edge]=[40,44,48,52,56,SIZE-1].map(x=>row+x);
+  const [desert,grass,coast,water,wrongSide,ridge,edge]=[40,44,48,52,56,60,SIZE-1].map(x=>row+x);
   map.terrain[desert]=map.terrain[grass+1]=4;
   map.terrain[coast+1]=map.terrain[water]=WATER_BIOME;
-  for(const donor of [desert+1,grass+1,coast+1,water+1,wrongSide-1,edge+1])map.initialFlora[donor]=1;
+  map.rockyRidges[ridge]=1;
+  for(const donor of [desert+1,grass+1,coast+1,water+1,wrongSide-1,ridge+1,edge+1])map.initialFlora[donor]=1;
   const sim=empty(map), animalRandom=sim.random.state;
   sim.tick=1;
   sim.spreadFlora();
   assert.equal(sim.fertility(grass),1);
-  for(const p of [desert,coast,water,wrongSide])assert.equal(sim.fertility(p),0);
+  for(const p of [desert,coast,water,wrongSide,ridge])assert.equal(sim.fertility(p),0);
   sim.tick=4;
   sim.spreadFlora();
   assert.equal(sim.fertility(edge),0);
@@ -100,15 +119,19 @@ test('flora uses the destination probability and spreads only from the chosen sa
   assert.equal(sim.fertility(desert),1);
   assert.equal(sim.random.state,animalRandom);
 });
-test('legacy depletion migrates as bare and checkpoints retain newly established flora at capacity',()=>{
+test('legacy checkpoints restore original starting flora and keep depleted tiles bare',()=>{
   const map=spreadMap(), p=40*SIZE+40, bare=p+4, grazed=p+8;
-  for(const donor of [p+1,bare,grazed])map.initialFlora[donor]=1;
   const previous={tick:64,nextId:1,random:42,animals:[],patches:[[bare,[0,20]],[grazed,[2,64]]],history:[]};
   const sim=new Simulation(map,previous);
-  assert.equal(sim.fertility(p),0);
+  assert.equal(sim.fertility(p),18);
   assert.equal(sim.fertility(bare),0);
   assert.equal(sim.fertility(grazed),2);
-  sim.tick=65;
+});
+test('checkpoints retain newly established flora after it reaches capacity',()=>{
+  const map=spreadMap(), p=40*SIZE+40, bare=p+4;
+  map.initialFlora[p+1]=1;
+  const sim=empty(map);
+  sim.tick=1;
   sim.spreadFlora();
   assert.equal(sim.fertility(p),1);
   assert.equal(sim.fertility(bare),0);
@@ -116,7 +139,6 @@ test('legacy depletion migrates as bare and checkpoints retain newly established
   const saved=JSON.parse(JSON.stringify(sim.save()));
   assert.deepEqual(saved.patches,[]);
   const resumed=new Simulation(map,saved);
-  assert.deepEqual(resumed.spreadDirection,sim.spreadDirection);
   assert.equal(resumed.fertility(p),map.capacity[p]);
   assert.equal(resumed.fertility(bare),0);
 });
@@ -427,9 +449,10 @@ test('a predator that arrives after movement can still stop a birth',()=>{
   sim.step();
   assert.equal(sim.counts[deer],2);
 });
-test('predator births set a cooldown that increases with food-chain level',()=>{
+test('births use a 20-tick base cooldown plus a species size allowance',()=>{
   const p=450*SIZE+100;
-  for(const [id,biome,cooldown] of [['lion',2,145],['squid',WATER_BIOME,189],['human',2,255]]){
+  assert.ok(SPECIES.every(s=>s.breed===20+s.breedDelay&&s.breed<100));
+  for(const [id,biome,cooldown] of [['copepod',WATER_BIOME,20],['oribi',2,25],['lion',2,58],['squid',WATER_BIOME,33],['human',2,50],['shark',WATER_BIOME,68]]){
     const s=species(id),terrain=new Uint8Array(CELLS).fill(biome);
     const animals=[ready(1,s,p),ready(2,s,p+1)];
     const sim=new Simulation({...world,terrain},{tick:1,nextId:3,random:42,animals,patches:[],history:[]});

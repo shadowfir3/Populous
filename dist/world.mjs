@@ -35,15 +35,18 @@ function noiseSource(random) {
     return top+(bottom-top)*sy;
   };
 }
+export function legacyInitialFlora({seed,terrain}) {
+  const random=rng(seed^41738);
+  return terrain.map(biome=>random.next()<BIOMES[biome].fertilityDensity?1:0);
+}
 export function generateWorld(seed) {
   const random=rng(seed), noise=noiseSource(random);
-  const fertilityRandom=rng(seed^41738);
   const elevation=new Uint16Array(CELLS), relief=new Float32Array(CELLS);
+  const rockyRidges=new Uint8Array(CELLS);
   const wetness=new Uint8Array(CELLS), climate=new Uint8Array(CELLS);
   const histogram=new Uint32Array(4096);
   const scale=0.0034, offset=10+random.next()*100;
   const terrain=new Uint8Array(CELLS), temperature=new Int8Array(CELLS), capacity=new Uint8Array(CELLS);
-  const initialFlora=new Uint8Array(CELLS);
   for(let y=0,p=0;y<SIZE;y++) {
     for(let x=0;x<SIZE;x++,p++) {
       const a=x*scale, b=y*scale;
@@ -59,8 +62,10 @@ export function generateWorld(seed) {
       // Folded ridges give the map a directional, engraved relief.
       const fold=noise(u*4.7+19,v*4.7+7)+.31*noise(u*14.8,v*14.8)+.095*noise(u*38,v*38);
       const ridge=Math.pow(1-Math.min(1,Math.abs(fold-.64)*2.8),3);
+      const ridgeHeight=ridge*clamp((e-.32)*160,0,50);
       const detail=noise(u*22,v*22)+.45*noise(u*58+81,v*58);
-      relief[p]=e*138+ridge*clamp((e-.32)*160,0,50)+detail*(2.5+ridge*2.8);
+      relief[p]=e*138+ridgeHeight+detail*(2.5+ridge*2.8);
+      rockyRidges[p]=ridgeHeight>=14?1:0;
     }
   }
   const target=CELLS*(.158+random.next()*.039);
@@ -75,13 +80,13 @@ export function generateWorld(seed) {
       terrain[p]=kind; counts[kind]++;
       temperature[p]=Math.round(-19+53*c-9*(e/4095-.45));
       capacity[p]=Math.round(baseFertility[kind]*(.87+.13*wet));
-      initialFlora[p]=fertilityRandom.next()<BIOMES[kind].fertilityDensity?1:0;
       const grain=(random.next()-.5)*12;
       const slope=relief[p]-relief[Math.max(0,p-(x>0?1:0)-(y>0?SIZE:0))];
       const ridge=relief[p]-e/4095*138;
       let tone=clamp(slope*4.6,-35,34)+ridge*.22+(e/4095-.5)*62+grain;
       const color=base[kind]; let r=color[0],g=color[1],b=color[2];
       if(kind===WATER_BIOME) {
+        rockyRidges[p]=0;
         const depth=clamp((level-e)/650,0,1);
         r=147-depth*65;g=187-depth*42;b=179-depth*29;
         const band=(level-e)%60;
@@ -97,5 +102,13 @@ export function generateWorld(seed) {
       const i=p*4;rgba[i]=r+tone;rgba[i+1]=g+tone;rgba[i+2]=b+tone;rgba[i+3]=255;
     }
   }
-  return {seed,terrain,temperature,capacity,initialFlora,rgba,counts};
+  const initialFlora=new Uint8Array(CELLS);
+  const floraNoise=noiseSource(rng(seed^41738));
+  const thresholds=BIOMES.map(({fertilityDensity})=>.08+.51*fertilityDensity);
+  for(let y=0,p=0;y<SIZE;y++){
+    for(let x=0;x<SIZE;x++,p++){
+      if(!rockyRidges[p]&&floraNoise(x/14,y/14)<thresholds[terrain[p]])initialFlora[p]=1;
+    }
+  }
+  return {seed,terrain,temperature,capacity,initialFlora,rockyRidges,rgba,counts};
 }

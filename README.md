@@ -26,13 +26,13 @@ Feeding happens after movement. A hungry grazer eats plants on land or algae in 
 
 ## Flora growth and spread
 
-Flora means plants on land and algae in water. Every patch starts with one food unit. Grassland, jungle, and water start fully covered. Other biomes start with scattered patches. A patch with food adds one unit at its biome’s growth interval, up to a local cap adjusted for moisture. In grassland, jungle, and water the caps before the moisture adjustment are 51, 54, and 48.
+Flora means plants on land and algae in water. After drawing the biome map, the simulation uses the world seed to place clusters of flora. Patches are densest in grassland, jungle, and water, and desert patches are rare. Rocky mountain ridges start bare. Each covered tile starts with one food unit and grows at its biome’s rate, up to a local cap adjusted for moisture. The caps before the moisture adjustment are 51 for grassland, 54 for jungle, and 48 for water.
 
-A tile with zero food, whether it started bare or was grazed clean, can turn green again through spread. Each world picks one of the eight neighboring directions from its seed and uses it for the entire run. An empty tile can receive flora only if its neighbor in that direction has food and both tiles are on land or both are in water. Edges stop spread. Lifeforms can occupy either tile.
+A tile with zero food, whether it started bare or was grazed clean, can turn green again through spread. At the start of each 16-tick cycle, the simulation draws one of the eight neighboring directions from the world seed and cycle number. It uses that direction until the next cycle. An empty tile can receive flora if its neighbor in that direction has food and both tiles are on land or both are in water. Rocky ridges and map edges block new growth from spread. Lifeforms can occupy either tile.
 
 At the end of each tick, the simulation checks every fourth column on every fourth row. It shifts one column each tick and advances the row offset after every four ticks, so it checks every tile once in 16 ticks. If a checked tile has a suitable neighbor, the empty tile’s biome determines the chance of spread. Success adds one food unit to the empty tile. The neighbor keeps its food.
 
-| Biome | Starting coverage and spread chance | Ticks per food unit |
+| Biome | Spread chance per eligible check | Ticks per food unit |
 |---|---:|---:|
 | Polar ice | 4% | 30 |
 | Boreal forest | 65% | 6.25 |
@@ -42,14 +42,14 @@ At the end of each tick, the simulation checks every fourth column on every four
 | Jungle | 100% | 2.5 |
 | Water | 100% | 5 |
 
-Growth is counted in whole food units on simulation ticks. The table’s spread chances apply per eligible check.
+Growth adds whole food units on simulation ticks. The starting share of green tiles varies with the seed and terrain.
 
 ## Breeding and survival
 
 | Rule | What happens |
 |---|---|
 | Breeding | At one-third satiety or higher, a lifeform at least 12 ticks old with 50 health or more and zero cooldown can seek an eligible mate of the same species. Fleeing blocks breeding for that tick. Both parents spend 20 satiety after a successful birth. |
-| Breeding cooldown | Grazers have species-specific cooldowns. Predators wait 145 ticks at level 3, plus 22 ticks for each higher level. |
+| Breeding cooldown | Every species waits 20 ticks plus a size-based allowance. Plankton wait 20 ticks, rabbits 25, humans 50, lions 58, and buffalo and sharks 68. |
 | Survival | Predators get two extra ticks at zero satiety per level above grazers before losing health. Severely hungry lions, sharks, and humans search up to eight times farther. |
 | Roaming | Hungry lions, sharks, and humans without prey they can approach travel through their habitat in legs of up to 96 steps. They turn when blocked and resume hunting as soon as they find prey they can approach. |
 | Habitat | Land and aquatic species stay in their habitat. Humans use both. Each tile holds at most one individual of each species. |
@@ -60,4 +60,4 @@ Serve the repository root with `python3 -m http.server 3000` and open [Populous 
 
 Edit the sources in `dist/`, then run `npm run build` to regenerate the self-contained root `index.html`. GitHub Pages serves the root of `feature/earth-food-webs` under `/Populous/`.
 
-Checkpoint version 4 stores flora coverage and growth. Loading a version 3 checkpoint preserves the world, lifeforms, and any tiles already depleted to zero. Colonization can begin on the next tick.
+Checkpoint version 4 stores flora coverage and growth. Existing checkpoints keep their established flora. Reloaded breeding cooldowns are capped at the new species totals.

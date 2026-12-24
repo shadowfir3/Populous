@@ -12,6 +12,7 @@ export function drawTerrain(canvas,world){
     const x=Math.floor(random.next()*SIZE),y=Math.floor(random.next()*SIZE),kind=world.terrain[y*SIZE+x];
     if(kind===1||kind===5){
       const h=2+random.next()*4;
+      if(world.rockyRidges[y*SIZE+x])continue;
       g.fillStyle=kind===1?'rgba(44,74,53,.26)':'rgba(29,67,46,.23)';
       if(kind===1){
         g.beginPath();g.moveTo(x,y-h);g.lineTo(x-h*.44,y);g.lineTo(x+h*.44,y);g.fill();g.fillRect(x,y,1,1.4);

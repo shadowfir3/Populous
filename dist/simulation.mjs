@@ -1,37 +1,37 @@
-import {SIZE,CELLS,BIOMES,WATER_BIOME,rng} from './world.mjs';
+import {SIZE,CELLS,BIOMES,WATER_BIOME,legacyInitialFlora,rng} from './world.mjs';
 
 // The first twelve indices are stored in checkpoints from the previous release.
 const roster = [
   {id:'gazelle',name:'Deer',singular:'Deer',habitat:'land',color:'#bd813b',
-    speed:.82,breed:248,hunger:.51,life:800,initial:450,prey:[]},
+    speed:.82,breedDelay:24,hunger:.51,life:800,initial:450,prey:[]},
   {id:'oribi',name:'Rabbits',singular:'Rabbit',habitat:'land',color:'#966334',
-    speed:.75,breed:224,hunger:.47,life:790,initial:405,prey:[]},
+    speed:.75,breedDelay:5,hunger:.47,life:790,initial:405,prey:[]},
   {id:'waterbuck',name:'Buffalo',singular:'Buffalo',habitat:'land',color:'#797749',
-    speed:.66,breed:268,hunger:.46,life:910,initial:350,prey:[]},
+    speed:.66,breedDelay:48,hunger:.46,life:910,initial:350,prey:[]},
   {id:'wildDog',name:'Wild dogs',singular:'Wild dog',habitat:'land',color:'#855e86',
-    speed:1.56,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
+    speed:1.56,breedDelay:16,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
   {id:'hyena',name:'Hyenas',singular:'Hyena',habitat:'land',color:'#b46572',
-    speed:1.47,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
+    speed:1.47,breedDelay:22,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
   {id:'lion',name:'Lions',singular:'Lion',habitat:'land',color:'#bc562f',apex:true,
-    speed:1.55,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
+    speed:1.55,breedDelay:38,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
   {id:'copepod',name:'Plankton',singular:'Plankton',habitat:'water',color:'#348a86',
-    speed:.58,breed:250,hunger:.74,life:580,initial:445,prey:[]},
+    speed:.58,breedDelay:0,hunger:.74,life:580,initial:445,prey:[]},
   {id:'krill',name:'Shrimp',singular:'Shrimp',habitat:'water',color:'#c26964',
-    speed:.78,breed:220,hunger:.67,life:645,initial:405,prey:[]},
+    speed:.78,breedDelay:2,hunger:.67,life:645,initial:405,prey:[]},
   {id:'lanternfish',name:'Small fish',singular:'Small fish',habitat:'water',color:'#426b9a',
-    speed:1.24,hunger:.15,life:990,initial:120,prey:['copepod','krill']},
+    speed:1.24,breedDelay:4,hunger:.15,life:990,initial:120,prey:['copepod','krill']},
   {id:'silverfish',name:'Medium fish',singular:'Medium fish',habitat:'water',color:'#5486a3',
-    speed:1.34,hunger:.115,life:920,initial:107,prey:['lanternfish','krill','copepod']},
+    speed:1.34,breedDelay:8,hunger:.115,life:920,initial:107,prey:['lanternfish','krill','copepod']},
   {id:'squid',name:'Squid',singular:'Squid',habitat:'water',color:'#62589c',
-    speed:1.65,hunger:.085,life:1200,initial:42,prey:['lanternfish','silverfish']},
+    speed:1.65,breedDelay:13,hunger:.085,life:1200,initial:42,prey:['lanternfish','silverfish']},
   {id:'toothfish',name:'Large fish',singular:'Large fish',habitat:'water',color:'#3c656a',
-    speed:1.87,hunger:.075,life:1490,initial:30,prey:['silverfish','squid']},
+    speed:1.87,breedDelay:27,hunger:.075,life:1490,initial:30,prey:['silverfish','squid']},
   {id:'fox',name:'Foxes',singular:'Fox',habitat:'land',color:'#b97458',
-    speed:1.38,hunger:.12,life:1200,initial:35,prey:['oribi','gazelle']},
+    speed:1.38,breedDelay:12,hunger:.12,life:1200,initial:35,prey:['oribi','gazelle']},
   {id:'shark',name:'Sharks',singular:'Shark',habitat:'water',color:'#3c5371',apex:true,
-    speed:1.82,hunger:.045,life:1510,initial:16,prey:['toothfish','squid']},
+    speed:1.82,breedDelay:48,hunger:.045,life:1510,initial:16,prey:['toothfish','squid']},
   {id:'human',name:'Humans',singular:'Human',habitat:'both',color:'#703e57',apex:true,
-    speed:1.55,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
+    speed:1.55,breedDelay:30,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
 ];
 const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
 const preySearchRadius={land:64,water:50,both:64};
@@ -39,12 +39,13 @@ const foodThreshold=100/3;
 const longRangeHunger=foodThreshold/2;
 const predatorDetectionRadius=8;
 const roamingLegLength=96;
+const baseBreedCooldown=20;
 export const SPECIES=[];
 for(const spec of roster){
   const prey=spec.prey.map(id=>speciesIndex.get(id));
   const level=prey.length?1+Math.max(...prey.map(index=>SPECIES[index].level)):2;
   const starvationGrace=2*(level-2);
-  const breed=prey.length?145+22*(level-3):spec.breed;
+  const breed=baseBreedCooldown+spec.breedDelay;
   SPECIES.push({...spec,prey,level,starvationGrace,breed});
 }
 const feedingOrder=SPECIES.map((_,index)=>index).reverse();
@@ -54,6 +55,7 @@ for(const [predator,{prey}] of SPECIES.entries()){
 }
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
 const floraStride=4;
+const floraCycle=floraStride**2;
 function offset(p,dx,dy) {
   const x=p%SIZE+dx, y=Math.floor(p/SIZE)+dy;
   return x<0||y<0||x>=SIZE||y>=SIZE?-1:y*SIZE+x;
@@ -138,10 +140,10 @@ export class Simulation {
     this.world=world; this.random=rng(world.seed^872566);
     this.tick=saved?.tick??0;this.nextId=saved?.nextId??1;
     this.patches=new Map(saved?.patches);
-    this.spreadDirection=dirs[Math.floor(rng(world.seed^541305).next()*dirs.length)];
     const flora=saved?.flora;
+    const initialFlora=saved&&!flora?legacyInitialFlora(world):world.initialFlora;
     this.flora=world.capacity.map((capacity,p)=>{
-      const occupied=flora?(flora[p>>>5]>>>(p&31))&1:world.initialFlora[p];
+      const occupied=flora?(flora[p>>>5]>>>(p&31))&1:initialFlora[p];
       return occupied?capacity:0;
     });
     if(!flora){
@@ -223,17 +225,19 @@ export class Simulation {
     return Math.min(capacity,patch[0]+Math.floor((this.tick-patch[1])/BIOMES[biome].recovery));
   }
   spreadFlora(){
-    const phase=(this.tick-1)%(floraStride**2);
+    const phase=(this.tick-1)%floraCycle;
+    const cycle=Math.floor((this.tick-1)/floraCycle);
     const startX=phase%floraStride, startY=Math.floor(phase/floraStride);
-    const [dx,dy]=this.spreadDirection;
-    const {terrain,capacity}=this.world;
+    const directionRandom=rng(this.world.seed^541305^cycle);
+    const [dx,dy]=dirs[Math.floor(directionRandom.next()*dirs.length)];
+    const {terrain,capacity,rockyRidges}=this.world;
     const random=rng(this.world.seed^this.tick^983654);
     for(let y=startY;y<SIZE;y+=floraStride){
       const sourceY=y+dy;
       if(sourceY<0||sourceY>=SIZE)continue;
       for(let x=startX;x<SIZE;x+=floraStride){
         const p=y*SIZE+x, sourceX=x+dx;
-        if(this.flora[p]||sourceX<0||sourceX>=SIZE)continue;
+        if(this.flora[p]||rockyRidges[p]||sourceX<0||sourceX>=SIZE)continue;
         const source=sourceY*SIZE+sourceX, biome=terrain[p];
         if(!this.flora[source]||(biome===WATER_BIOME)!==(terrain[source]===WATER_BIOME))continue;
         if(random.next()>=BIOMES[biome].fertilityDensity)continue;
