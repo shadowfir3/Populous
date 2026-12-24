@@ -68,8 +68,10 @@ h2{font:600 1.35rem/1.2 var(--serif);letter-spacing:-.64px}
 .canvaswrap>canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
 .canvaswrap #labels{image-rendering:auto}
 .loading{position:absolute;inset:0;display:grid;place-items:center;font:italic 1.5rem var(--serif);background:#e7eadc}
-.inspect{position:absolute;z-index:4;padding:9px 12px;background:#fcfbf4f5;border:1px solid #a3af9b;border-radius:4px;box-shadow:0 2px 8px #273c3022;font: .74rem/1.65 var(--mono);pointer-events:none}
+.inspect{position:absolute;z-index:4;max-width:calc(100% - 8px);max-height:calc(100% - 8px);overflow:auto;padding:9px 12px;background:#fcfbf4f5;border:1px solid #a3af9b;border-radius:4px;box-shadow:0 2px 8px #273c3022;font: .74rem/1.65 var(--mono);pointer-events:none}
+.inspect.pinned{pointer-events:auto;overscroll-behavior:contain}
 .inspect b{font:600 1rem var(--serif);display:block}
+.tileLifeform{border-top:1px solid var(--line);margin-top:5px;padding-top:5px}
 .mapfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 17px;color:#6e776b;font-size:.72rem;border-top:1px solid var(--line)}
 .mapfoot>span{display:flex;align-items:center;gap:7px}.mapfoot svg{width:13px;height:13px}
 aside{display:flex;flex-direction:column;gap:15px;min-width:0}
@@ -170,7 +172,7 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
   <section class="mapcard panel" id="mapcard" aria-label="World map">
    <div class="panelhead"><div class="titlegroup"><i data-icon="atlas"></i><h2>Biome map</h2></div><div class="maptools"><button id="layersButton" aria-expanded="false"><i data-icon="layers"></i>Layers<i data-icon="chevron"></i></button><span></span><button id="expand" class="iconbtn" title="Expand map" aria-label="Expand map"><i data-icon="expand"></i></button></div></div>
    <div id="layerMenu" class="layerMenu" hidden><h3>Map layers</h3><label>Biome terrain<input id="terrainCheck" type="checkbox" checked></label><label>Plants &amp; algae<input id="fertilityCheck" type="checkbox" checked></label><label>Lifeforms<input id="lifeCheck" type="checkbox" checked></label><label>Map labels<input id="labelCheck" type="checkbox" checked></label></div>
-   <div class="atlasframe"><div class="canvaswrap" id="canvaswrap"><canvas id="terrain" width="1080" height="1080" aria-label="Generated biome terrain"></canvas><canvas id="fertility" width="1080" height="1080" aria-label="Plants and algae on the map"></canvas><canvas id="dots" width="1080" height="1080" aria-label="Living species on the map"></canvas><canvas id="labels" width="1080" height="1080" aria-label="Atlas labels and map scale"></canvas><div class="loading" id="loading">Generating terrain…</div><div class="inspect" id="inspect" hidden></div></div></div>
+   <div class="atlasframe"><div class="canvaswrap" id="canvaswrap"><canvas id="terrain" width="1080" height="1080" aria-label="Generated biome terrain"></canvas><canvas id="fertility" width="1080" height="1080" aria-label="Plants and algae on the map"></canvas><canvas id="dots" width="1080" height="1080" aria-label="Living species on the map"></canvas><canvas id="labels" width="1080" height="1080" aria-label="Atlas labels and map scale"></canvas><div class="loading" id="loading">Generating terrain…</div><div class="inspect" id="inspect" role="region" aria-label="Tile details" hidden></div></div></div>
    <div class="mapfoot"><span><i data-icon="grid"></i>1,080 × 1,080 px</span><span>10 km² per cell</span></div>
   </section>
   <aside>
@@ -547,6 +549,7 @@ var roster = [
 var speciesIndex = new Map(roster.map(({ id }, index) => [id, index]));
 var preySearchRadius = { land: 64, water: 50, both: 64 };
 var foodThreshold = 100 / 3;
+var floraSatietyPerUnit = 0.5;
 var longRangeHunger = foodThreshold / 2;
 var longRangeMultiplier = 8;
 var predatorDetectionRadius = 8;
@@ -912,7 +915,7 @@ var Simulation = class {
   }
   richerNeighbor(a) {
     let best = a.pos, food = this.fertility(best);
-    if (food >= Math.ceil(100 - a.saturation)) return best;
+    if (food * floraSatietyPerUnit >= 100 - a.saturation) return best;
     const start2 = this.rand(dirs.length);
     for (let i = 0; i < dirs.length; i++) {
       const p = offset(a.pos, ...dirs[(start2 + i) % dirs.length]);
@@ -997,7 +1000,9 @@ var Simulation = class {
         }
       }
     } else {
-      const food = this.fertility(a.pos), eaten = Math.min(food, Math.ceil(100 - a.saturation));
+      const food = this.fertility(a.pos);
+      const needed = Math.ceil((100 - a.saturation) / floraSatietyPerUnit);
+      const eaten = Math.min(food, needed);
       if (!eaten) return;
       const remaining = food - eaten;
       if (remaining) this.patches.set(a.pos, [remaining, this.tick]);
@@ -1005,7 +1010,7 @@ var Simulation = class {
         this.flora[a.pos] = 0;
         this.patches.delete(a.pos);
       }
-      a.saturation = Math.min(100, a.saturation + eaten);
+      a.saturation = Math.min(100, a.saturation + eaten * floraSatietyPerUnit);
     }
   }
   birth(parent, mate) {
@@ -1729,6 +1734,7 @@ var checkpointJob = null;
 var building = false;
 var graphWidth = 0;
 var nextMaxRefresh = 0;
+var inspectedTile = null;
 var newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 var waitFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 function read(key) {
@@ -1892,6 +1898,7 @@ function setView(view) {
     else $(id).removeAttribute("aria-current");
   }
   closeLayers();
+  closeInspector();
   refresh();
   saveMeta();
 }
@@ -1938,6 +1945,7 @@ function refresh() {
     if (settings.fertility) drawFertility($("fertility"), sim);
     drawAnimals($("dots"), sim, settings);
     sparkline($("spark"), sim.history, sim.tick);
+    renderInspection();
   } else renderGraph();
 }
 function stopTimer() {
@@ -2019,6 +2027,7 @@ $("layersButton").onclick = () => {
 };
 document.addEventListener("click", (e) => {
   if (!e.target.closest("#layersButton,#layerMenu")) closeLayers();
+  if (!e.target.closest("#canvaswrap")) closeInspector();
 });
 for (const [id, key] of mapLayerControls) {
   $(id).onchange = () => {
@@ -2120,28 +2129,63 @@ $("expand").onclick = async () => {
   }
   expandLabel();
 };
-document.addEventListener("fullscreenchange", expandLabel);
+document.addEventListener("fullscreenchange", () => {
+  expandLabel();
+  renderInspection();
+});
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     closeLayers();
     map.classList.remove("expanded");
     expandLabel();
-    $("inspect").hidden = true;
+    closeInspector();
   }
 });
-function inspect(e) {
-  if (!sim || building) return;
-  const box = $("canvaswrap").getBoundingClientRect(), px = e.clientX - box.left, py = e.clientY - box.top;
-  const x = Math.max(0, Math.min(SIZE - 1, Math.floor(px / box.width * SIZE))), y = Math.max(0, Math.min(SIZE - 1, Math.floor(py / box.height * SIZE))), p = y * SIZE + x;
-  const pop = $("inspect");
-  pop.innerHTML = "<b>" + BIOMES[world.terrain[p]].name + "</b>" + x + ", " + y + " \xB7 " + world.temperature[p] + " \xB0C avg.<br>Food units " + sim.fertility(p) + " / " + world.capacity[p];
-  pop.hidden = false;
-  pop.style.left = Math.max(3, Math.min(px + 13, box.width - pop.offsetWidth - 4)) + "px";
-  pop.style.top = Math.max(3, Math.min(py + 13, box.height - pop.offsetHeight - 4)) + "px";
+function closeInspector() {
+  inspectedTile = null;
+  $("inspect").hidden = true;
 }
-$("canvaswrap").onpointermove = inspect;
-$("canvaswrap").onpointerleave = () => $("inspect").hidden = true;
-$("canvaswrap").onpointerdown = inspect;
+function inspect(e, pinned) {
+  if (!sim || building) return;
+  if (!pinned && (inspectedTile?.pinned || e.pointerType === "touch")) return;
+  const { left, top, width, height } = $("canvaswrap").getBoundingClientRect();
+  const x = Math.max(0, Math.min(SIZE - 1, Math.floor((e.clientX - left) / width * SIZE)));
+  const y = Math.max(0, Math.min(SIZE - 1, Math.floor((e.clientY - top) / height * SIZE)));
+  let p = y * SIZE + x;
+  if (pinned && settings.life && !sim.cells.some((cells) => cells.has(p))) {
+    const visible = SPECIES.flatMap((_, s) => settings.visible[s] ? [s] : []);
+    const marker = sim.nearest({ pos: p }, visible, 2 * SIZE / width, () => true);
+    if (marker) p = marker.pos;
+  }
+  inspectedTile = { p, pinned };
+  renderInspection();
+}
+function renderInspection() {
+  if (!inspectedTile) return;
+  const { p, pinned } = inspectedTile, x = p % SIZE, y = Math.floor(p / SIZE);
+  const food = sim.fertility(p), cap = world.capacity[p];
+  let html = "<b>" + BIOMES[world.terrain[p]].name + "</b>" + x + ", " + y + " \xB7 " + world.temperature[p] + " \xB0C avg.<br>Food units " + food + " / " + cap + "<br>Satiety from food " + number.format(food * floraSatietyPerUnit) + " / " + number.format(cap * floraSatietyPerUnit);
+  for (const cells of sim.cells) {
+    const animal = cells.get(p);
+    if (!animal) continue;
+    html += '<div class="tileLifeform"><b>' + animal.name + "</b>Health " + number.format(animal.health) + " \xB7 Satiety " + number.format(animal.saturation) + "</div>";
+  }
+  const pop = $("inspect");
+  if (pop.innerHTML !== html) pop.innerHTML = html;
+  pop.classList.toggle("pinned", pinned);
+  const { width, height } = $("canvaswrap").getBoundingClientRect();
+  const px = (x + 0.5) / SIZE * width, py = (y + 0.5) / SIZE * height;
+  pop.hidden = false;
+  pop.style.left = Math.max(3, Math.min(px + 13, width - pop.offsetWidth - 4)) + "px";
+  pop.style.top = Math.max(3, Math.min(py + 13, height - pop.offsetHeight - 4)) + "px";
+}
+$("canvaswrap").onpointermove = (e) => inspect(e, false);
+$("canvaswrap").onpointerleave = () => {
+  if (!inspectedTile?.pinned) closeInspector();
+};
+$("canvaswrap").onclick = (e) => {
+  if (!e.target.closest("#inspect")) inspect(e, true);
+};
 document.addEventListener("visibilitychange", () => {
   saveMeta();
   if (document.hidden) void checkpoint();
@@ -2151,6 +2195,7 @@ window.addEventListener("pagehide", saveMeta);
 window.addEventListener("resize", () => {
   if (sim) sim.history.width = Math.max(sim.history.width, Math.ceil(innerWidth));
   renderGraph();
+  renderInspection();
 });
 initializeUI();
 var validSession = (session, version) => session?.version === version && Number.isInteger(session.seed) && Number.isSafeInteger(session.tick) && session.tick >= 0;

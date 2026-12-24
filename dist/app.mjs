@@ -1,7 +1,7 @@
 import {generateWorld,SIZE,BIOMES} from './world.mjs';
 import {
   Simulation,SPECIES,startingLifeform,baseBreedCooldown,breedingAge,breedingHealth,breedingCost,
-  foodThreshold,predatorsBySpecies,predatorDetectionRadius,preySearchRadius,
+  foodThreshold,floraSatietyPerUnit,predatorsBySpecies,predatorDetectionRadius,preySearchRadius,
   longRangeHunger,longRangeMultiplier,roamingLegLength
 } from './simulation.mjs';
 import {icon,animalArt} from './art.mjs';
@@ -16,6 +16,7 @@ const mapLayerControls=[['terrainCheck','terrain'],['fertilityCheck','fertility'
 let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,building=false;
 let graphWidth=0;
 let nextMaxRefresh=0;
+let inspectedTile=null;
 const newSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
 const waitFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
 function read(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
@@ -155,7 +156,7 @@ function setView(view){
     $(id).classList.toggle('nav-active',active);
     if(active)$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');
   }
-  closeLayers();refresh();saveMeta();
+  closeLayers();closeInspector();refresh();saveMeta();
 }
 function renderGraph(){
   if(!sim||settings.view!=='graph')return;
@@ -186,6 +187,7 @@ function refresh(){
     $('fertility').hidden=!settings.fertility;
     if(settings.fertility)drawFertility($('fertility'),sim);
     drawAnimals($('dots'),sim,settings);sparkline($('spark'),sim.history,sim.tick);
+    renderInspection();
   }else renderGraph();
 }
 function stopTimer(){clearTimeout(timer);timer=null;}
@@ -241,7 +243,10 @@ async function start(seed,meta){
 }
 function closeLayers(){$('layerMenu').hidden=true;$('layersButton').setAttribute('aria-expanded','false');}
 $('layersButton').onclick=()=>{const menu=$('layerMenu');menu.hidden=!menu.hidden;$('layersButton').setAttribute('aria-expanded',!menu.hidden);};
-document.addEventListener('click',e=>{if(!e.target.closest('#layersButton,#layerMenu'))closeLayers();});
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#layersButton,#layerMenu'))closeLayers();
+  if(!e.target.closest('#canvaswrap'))closeInspector();
+});
 for(const [id,key] of mapLayerControls){
   $(id).onchange=()=>{settings[key]=$(id).checked;refresh();saveMeta();};
 }
@@ -293,20 +298,57 @@ $('expand').onclick=async()=>{
   }catch{map.classList.toggle('expanded');}
   expandLabel();
 };
-document.addEventListener('fullscreenchange',expandLabel);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeLayers();map.classList.remove('expanded');expandLabel();$('inspect').hidden=true;}});
-function inspect(e){
-  if(!sim||building)return;
-  const box=$('canvaswrap').getBoundingClientRect(),px=e.clientX-box.left,py=e.clientY-box.top;
-  const x=Math.max(0,Math.min(SIZE-1,Math.floor(px/box.width*SIZE))),y=Math.max(0,Math.min(SIZE-1,Math.floor(py/box.height*SIZE))),p=y*SIZE+x;
-  const pop=$('inspect');pop.innerHTML='<b>'+BIOMES[world.terrain[p]].name+'</b>'+x+', '+y+' · '+world.temperature[p]+' °C avg.<br>Food units '+sim.fertility(p)+' / '+world.capacity[p];
-  pop.hidden=false;pop.style.left=Math.max(3,Math.min(px+13,box.width-pop.offsetWidth-4))+'px';
-  pop.style.top=Math.max(3,Math.min(py+13,box.height-pop.offsetHeight-4))+'px';
+document.addEventListener('fullscreenchange',()=>{expandLabel();renderInspection();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeLayers();map.classList.remove('expanded');expandLabel();closeInspector();}});
+function closeInspector(){
+  inspectedTile=null;
+  $('inspect').hidden=true;
 }
-$('canvaswrap').onpointermove=inspect;$('canvaswrap').onpointerleave=()=>$('inspect').hidden=true;$('canvaswrap').onpointerdown=inspect;
+function inspect(e,pinned){
+  if(!sim||building)return;
+  if(!pinned&&(inspectedTile?.pinned||e.pointerType==='touch'))return;
+  const {left,top,width,height}=$('canvaswrap').getBoundingClientRect();
+  const x=Math.max(0,Math.min(SIZE-1,Math.floor((e.clientX-left)/width*SIZE)));
+  const y=Math.max(0,Math.min(SIZE-1,Math.floor((e.clientY-top)/height*SIZE)));
+  let p=y*SIZE+x;
+  if(pinned&&settings.life&&!sim.cells.some(cells=>cells.has(p))){
+    const visible=SPECIES.flatMap((_,s)=>settings.visible[s]?[s]:[]);
+    // At atlas scale a marker can cover several tiles under the pointer.
+    const marker=sim.nearest({pos:p},visible,2*SIZE/width,()=>true);
+    if(marker)p=marker.pos;
+  }
+  inspectedTile={p,pinned};
+  renderInspection();
+}
+function renderInspection(){
+  if(!inspectedTile)return;
+  const {p,pinned}=inspectedTile, x=p%SIZE, y=Math.floor(p/SIZE);
+  const food=sim.fertility(p), cap=world.capacity[p];
+  let html='<b>'+BIOMES[world.terrain[p]].name+'</b>'+x+', '+y+' · '+world.temperature[p]+' °C avg.'+
+    '<br>Food units '+food+' / '+cap+'<br>Satiety from food '+number.format(food*floraSatietyPerUnit)+' / '+number.format(cap*floraSatietyPerUnit);
+  for(const cells of sim.cells){
+    const animal=cells.get(p);
+    if(!animal)continue;
+    html+='<div class="tileLifeform"><b>'+animal.name+'</b>'+
+      'Health '+number.format(animal.health)+' · Satiety '+number.format(animal.saturation)+'</div>';
+  }
+  const pop=$('inspect');
+  if(pop.innerHTML!==html)pop.innerHTML=html;
+  pop.classList.toggle('pinned',pinned);
+  const {width,height}=$('canvaswrap').getBoundingClientRect();
+  const px=(x+.5)/SIZE*width, py=(y+.5)/SIZE*height;
+  pop.hidden=false;pop.style.left=Math.max(3,Math.min(px+13,width-pop.offsetWidth-4))+'px';
+  pop.style.top=Math.max(3,Math.min(py+13,height-pop.offsetHeight-4))+'px';
+}
+$('canvaswrap').onpointermove=e=>inspect(e,false);
+$('canvaswrap').onpointerleave=()=>{if(!inspectedTile?.pinned)closeInspector();};
+$('canvaswrap').onclick=e=>{if(!e.target.closest('#inspect'))inspect(e,true);};
 document.addEventListener('visibilitychange',()=>{saveMeta();if(document.hidden)void checkpoint();schedule();});
 window.addEventListener('pagehide',saveMeta);
-window.addEventListener('resize',()=>{if(sim)sim.history.width=Math.max(sim.history.width,Math.ceil(innerWidth));renderGraph();});
+window.addEventListener('resize',()=>{
+  if(sim)sim.history.width=Math.max(sim.history.width,Math.ceil(innerWidth));
+  renderGraph();renderInspection();
+});
 initializeUI();
 const validSession=(session,version)=>session?.version===version&&Number.isInteger(session.seed)&&Number.isSafeInteger(session.tick)&&session.tick>=0;
 const meta=read(metaKey);

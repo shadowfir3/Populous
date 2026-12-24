@@ -36,6 +36,7 @@ const roster = [
 const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
 export const preySearchRadius={land:64,water:50,both:64};
 export const foodThreshold=100/3;
+export const floraSatietyPerUnit=.5;
 export const longRangeHunger=foodThreshold/2;
 export const longRangeMultiplier=8;
 export const predatorDetectionRadius=8;
@@ -355,7 +356,7 @@ export class Simulation {
   }
   richerNeighbor(a) {
     let best=a.pos, food=this.fertility(best);
-    if(food>=Math.ceil(100-a.saturation))return best;
+    if(food*floraSatietyPerUnit>=100-a.saturation)return best;
     const start=this.rand(dirs.length);
     for(let i=0;i<dirs.length;i++){
       const p=offset(a.pos,...dirs[(start+i)%dirs.length]);
@@ -426,7 +427,9 @@ export class Simulation {
         if(prey){this.remove(prey);a.saturation=100;a.roamRemaining=0;break;}
       }
     }else{
-      const food=this.fertility(a.pos), eaten=Math.min(food,Math.ceil(100-a.saturation));
+      const food=this.fertility(a.pos);
+      const needed=Math.ceil((100-a.saturation)/floraSatietyPerUnit);
+      const eaten=Math.min(food,needed);
       if(!eaten)return;
       const remaining=food-eaten;
       if(remaining)this.patches.set(a.pos,[remaining,this.tick]);
@@ -434,7 +437,7 @@ export class Simulation {
         this.flora[a.pos]=0;
         this.patches.delete(a.pos);
       }
-      a.saturation=Math.min(100,a.saturation+eaten);
+      a.saturation=Math.min(100,a.saturation+eaten*floraSatietyPerUnit);
     }
   }
   birth(parent,mate){

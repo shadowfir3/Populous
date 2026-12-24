@@ -307,9 +307,9 @@ test('a roaming leg continues after loading a checkpoint',()=>{
   }
   assert.deepEqual(restored.save(),sim.save());
 });
-test('end-of-tick predation follows the food chain and habitat-specific grazing consumes fertility',()=>{
+test('predation follows the food chain and each land or water food unit restores half a satiety point',()=>{
   const capacity=world.capacity.slice();
-  capacity[land]=capacity[water]=100;
+  capacity[land]=capacity[water]=200;
   const sim=empty({...world,capacity});
   sim.tick=1000;
   const [copepod,lanternfish,squid,toothfish]=['copepod','lanternfish','squid','toothfish'].map(species);
@@ -325,16 +325,18 @@ test('end-of-tick predation follows the food chain and habitat-specific grazing 
   for(const [s,p] of [[species('gazelle'),land],[copepod,water]]){
     sim.spawn(s,p);
     const grazer=sim.cells[s].get(p);
-    grazer.saturation=30;
+    grazer.saturation=30.25;
     sim.feed(grazer);
-    assert.equal(sim.fertility(p),30);
+    assert.equal(grazer.saturation,100);
+    assert.equal(sim.fertility(p),60);
     sim.tick+=40;
-    assert.ok(sim.fertility(p)>30);
+    assert.ok(sim.fertility(p)>60);
     sim.tick+=1000;
-    assert.equal(sim.fertility(p),100);
-    sim.patches.set(p,[2,sim.tick]);
+    assert.equal(sim.fertility(p),200);
+    sim.patches.set(p,[1,sim.tick]);
     grazer.saturation=30;
     sim.feed(grazer);
+    assert.equal(grazer.saturation,30.5);
     sim.tick+=1000;
     assert.equal(sim.fertility(p),0);
   }
@@ -349,11 +351,12 @@ test('a hungry grazer favors a richer, unoccupied neighbor inside its habitat',(
     initialFlora[p]=1;
   }
   terrain[across]=WATER_BIOME;
-  capacity[across]=80;
-  capacity[occupied]=76;
-  capacity[richer]=48;
+  capacity[land]=90;
+  capacity[across]=180;
+  capacity[occupied]=176;
+  capacity[richer]=120;
   const sim=empty({...world,terrain,capacity,initialFlora});
-  sim.tick=240;
+  sim.tick=700;
   const gazelle=species('gazelle');
   sim.spawn(gazelle,land);
   sim.spawn(gazelle,occupied);
