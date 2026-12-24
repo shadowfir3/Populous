@@ -5,8 +5,8 @@ Watch an ecosystem evolve on a living map. Fifteen groups, from plankton and rab
 ## Play
 
 - **World atlas** shows the biomes and lifeforms. Tap or hover over a tile to see its temperature, current food units, and maximum food units. Toggle the green **Plants & algae** layer in **Layers**.
-- **Species census** shows each group’s population and diet. Tap a group to show or hide its lifeforms on the atlas.
-- **Population graph** labels each population curve and marks extinctions with dashed lines and skull-and-crossbones. A tick marked **≈** comes from older, less detailed history. Tap a name in the legend to show or hide that group.
+- **Species census** shows each group’s population and diet. Tap a name for its starting values, breeding cooldown, diet, predators, and survival stats. Use the switch beside the population to show or hide that group on the atlas.
+- **Population graph** labels each population curve and marks extinctions with dashed lines and skull-and-crossbones. Tap a name in the legend for species details or its colored dot to toggle the curve. A tick marked **≈** comes from older, less detailed history.
 - **Time controls** let you pause or run at **1×**, **2×**, **4×**, or **Max**. **New world** replaces the current map and population history after confirmation.
 
 The browser or installed app saves your world on the device.

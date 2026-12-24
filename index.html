@@ -88,17 +88,20 @@ aside{display:flex;flex-direction:column;gap:15px;min-width:0}
 .grouptitle{padding:8px 0 6px;border-bottom:1px solid var(--line);font-size:.65rem;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:#6e7968;display:flex;align-items:center;gap:7px}
 .grouptitle i{height:12px;display:flex;align-items:center}.grouptitle svg{width:14px;height:14px}
 .grouptitle:nth-child(n+2){margin-top:7px}
-.speciesrow{width:100%;display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:5px 0;min-height:36px;text-align:left;font-size:.875rem;border-bottom:1px solid #e9eae1;border-radius:0}
+.speciesrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:5px;border-bottom:1px solid #e9eae1}
 .speciesrow:last-child{border-bottom:0}
+.speciesopen{min-height:44px;min-width:0;padding:5px 0;justify-content:flex-start;text-align:left;border-radius:4px}
 .specimenbox{width:37px;display:flex;align-items:center;justify-content:center;flex:none}
 .specimen{width:33px;height:21px}
 .speciesinfo{min-width:0;display:grid;gap:3px}
+.spname,.seriesname{text-decoration:underline;text-decoration-color:#8f9b85;text-underline-offset:.2em}
 .diet{font-size:.72rem;line-height:1.25;color:var(--muted)}
-.speciesrow .amount{flex:none;margin-left:auto;font:500 .8rem var(--mono);font-variant-numeric:tabular-nums}
-.toggle{width:25px;height:14px;border-radius:99px;background:#849878;padding:2px;display:inline-flex;align-items:center;justify-content:flex-end;margin-left:6px;flex:none}
+.speciesrow .amount{font:500 .8rem var(--mono);font-variant-numeric:tabular-nums}
+.speciesvisibility{width:44px;min-height:44px;padding:0;border-radius:4px}
+.toggle{width:25px;height:14px;border-radius:99px;background:#849878;padding:2px;display:inline-flex;align-items:center;justify-content:flex-end;flex:none}
 .toggle::after{display:block;content:"";width:10px;height:10px;border-radius:50%;background:#fffef6;box-shadow:0 1px 2px #24362230}
 [aria-pressed=false] .toggle{background:#c8ccbf;justify-content:flex-start}
-.speciesrow[aria-pressed=false] .specimenbox,.speciesrow[aria-pressed=false] .spname{opacity:.45}
+.speciesrow:has(.speciesvisibility[aria-pressed=false]) .specimenbox{opacity:.45}
 .eye{width:29px;height:26px;color:#587250;background:#eaf0e1}.eye[aria-pressed=false]{color:#889182;background:#eeeee7}
 #biomes{display:grid;grid-template-columns:repeat(2,1fr);gap:9px 12px;padding:15px 18px 17px}
 .biomeitem{display:flex;align-items:center;gap:8px;font-size:.8rem;color:#4b584d}
@@ -119,11 +122,30 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
 .chartarea{position:relative;height:clamp(340px,58vh,700px);min-height:calc(330px + var(--extinction-space, 0px));margin:12px 12px 0}
 #graph{position:absolute;inset:0;width:100%;height:100%}.charttools{gap:4px}.charttools button{font-size:.78rem}
 .graphbottom{border-top:1px solid var(--line);padding:13px 18px}
-#graphLegend{display:flex;gap:7px;flex-wrap:wrap}.series{border:1px solid var(--line);border-radius:4px;padding:6px 9px;font-size:.79rem}.series span{width:8px;height:8px;border-radius:99px}
-.series[aria-pressed=false]{opacity:.45}
+#graphLegend{display:flex;gap:7px;flex-wrap:wrap}
+.series{display:flex;border:1px solid var(--line);border-radius:4px}
+.series button{min-height:36px;border-radius:4px;font-size:.79rem}
+.seriesvisibility{width:34px;padding:0;border-right:1px solid var(--line);border-radius:3px 0 0 3px}
+.seriesvisibility span{width:11px;height:11px;border:1px solid var(--color);border-radius:50%;background:var(--color)}
+.seriesvisibility[aria-pressed=false] span{background:transparent}
+.seriesname{padding:0 8px}
 .timeline{display:flex;gap:12px;margin-top:12px;align-items:center;font-size:.72rem;color:var(--muted)}.timeline input{flex:1}
 dialog{padding:0;max-width:min(390px,90vw);border:1px solid #c7cbbd;border-radius:12px;background:var(--paper);color:var(--ink);box-shadow:0 18px 80px #20342842}
 dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{font-size:1.7rem;margin:12px 0}.dialogbody p{color:#646f63;font-size:.92rem}.dialogicon{display:inline-flex;background:#e6ecdc;border-radius:6px;padding:9px}.dialogbuttons{justify-content:flex-end;gap:8px;margin-top:23px}
+#speciesDialog{width:min(520px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow:hidden}
+#speciesDialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.speciesdialoghead{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:11px;padding:clamp(12px,4vw,20px);border-bottom:1px solid var(--line)}
+.speciesdialoghead h2{font-size:1.65rem}
+.speciesdialoghead p{font-size:.82rem;color:var(--muted)}
+.speciesdialoghead button{min-height:44px;padding:8px 10px}
+#speciesPortrait{display:grid;place-items:center;width:45px;height:44px;background:#e7ecdf;border-radius:7px}
+#speciesDetails{overflow:auto;overscroll-behavior:contain;padding:0 clamp(12px,4vw,20px) 15px}
+#speciesDetails section{margin-top:16px}
+#speciesDetails h3{margin-bottom:3px;font:600 1.08rem/1.3 var(--serif)}
+#speciesDetails dl{margin:0;font-size:.86rem}
+#speciesDetails dl>div{display:grid;grid-template-columns:minmax(0,43%) minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px solid #e9eae1}
+#speciesDetails dt{color:#546353}
+#speciesDetails dd{margin:0;font-weight:570;font-variant-numeric:tabular-nums}
 .install-address{display:flex;gap:8px;margin-top:12px}
 .install-address input{flex:1;min-width:0;padding:7px;border:1px solid var(--line);border-radius:5px;background:var(--page);color:var(--ink)}
 .install-address button{flex:none;padding-inline:9px}
@@ -165,6 +187,14 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
  <div class="graphbottom"><div id="graphLegend"></div><label class="timeline">History position<input type="range" id="timeline" min="0" value="0" max="0"></label></div>
  </section>
 </main>
+<dialog id="speciesDialog" aria-labelledby="speciesTitle" aria-describedby="speciesSummary">
+ <header class="speciesdialoghead">
+  <span id="speciesPortrait" aria-hidden="true"></span>
+  <div><h2 id="speciesTitle"></h2><p id="speciesSummary"></p></div>
+  <form method="dialog"><button class="button" autofocus>Close</button></form>
+ </header>
+ <div id="speciesDetails"></div>
+</dialog>
 <dialog id="installDialog" aria-labelledby="installTitle">
  <div class="dialogbody">
   <h2 id="installTitle">Add Populous to your iPhone or iPad</h2>
@@ -518,9 +548,20 @@ var speciesIndex = new Map(roster.map(({ id }, index) => [id, index]));
 var preySearchRadius = { land: 64, water: 50, both: 64 };
 var foodThreshold = 100 / 3;
 var longRangeHunger = foodThreshold / 2;
+var longRangeMultiplier = 8;
 var predatorDetectionRadius = 8;
 var roamingLegLength = 96;
 var baseBreedCooldown = 20;
+var breedingAge = 12;
+var breedingHealth = 50;
+var breedingCost = 20;
+var startingLifeform = {
+  health: 100,
+  ageFraction: 0.35,
+  minSatiety: 55,
+  satietyChoices: 45,
+  newbornSatiety: 65
+};
 var SPECIES = [];
 for (const spec of roster) {
   const prey = spec.prey.map((id) => speciesIndex.get(id));
@@ -567,7 +608,7 @@ var lifeform = class {
     return this.saturation < foodThreshold;
   }
   get ready() {
-    return !this.hungry && this.#reproductionState <= 0 && this.health >= 50 && this.age >= 12;
+    return !this.hungry && this.#reproductionState <= 0 && this.health >= breedingHealth && this.age >= breedingAge;
   }
   advance() {
     this.#reproductionState = Math.max(0, this.#reproductionState - 1);
@@ -576,7 +617,7 @@ var lifeform = class {
   }
   reproduce() {
     this.#reproductionState = SPECIES[this.species].breed;
-    this.saturation -= 20;
+    this.saturation -= breedingCost;
   }
   get vigor() {
     return (this.ready ? 150 : 0) + this.health - this.age / SPECIES[this.species].life * 100;
@@ -705,8 +746,11 @@ var Simulation = class {
     }
   }
   spawn(s, p, initial = false) {
-    const spec = SPECIES[s], age = initial ? this.rand(Math.floor(spec.life * 0.35)) : 0;
-    this.insert(new lifeform(this.nextId++, s, p, age, 100, initial ? 55 + this.rand(45) : 65, initial ? this.rand(spec.breed) : spec.breed));
+    const spec = SPECIES[s], { health, ageFraction, minSatiety, satietyChoices, newbornSatiety } = startingLifeform;
+    const age = initial ? this.rand(Math.floor(spec.life * ageFraction)) : 0;
+    const satiety = initial ? minSatiety + this.rand(satietyChoices) : newbornSatiety;
+    const cooldown = initial ? this.rand(spec.breed) : spec.breed;
+    this.insert(new lifeform(this.nextId++, s, p, age, health, satiety, cooldown));
   }
   seedPopulations(first = 0) {
     for (let s = first; s < SPECIES.length; s++) {
@@ -895,7 +939,7 @@ var Simulation = class {
     let target;
     if (hungry && spec.prey.length) {
       const localRadius = preySearchRadius[spec.habitat];
-      const radius = spec.apex && a.saturation < longRangeHunger ? localRadius * 8 : localRadius;
+      const radius = spec.apex && a.saturation < longRangeHunger ? localRadius * longRangeMultiplier : localRadius;
       const canApproach = (b) => {
         const terrain = this.world.terrain;
         if (!fits(a.species, terrain[b.pos])) return false;
@@ -1670,6 +1714,7 @@ function drawGraph(canvas, sim2, settings2, windowScale, endTick, fit) {
 // dist/app.mjs
 var $ = (id) => document.getElementById(id);
 var number = new Intl.NumberFormat();
+var threshold = new Intl.NumberFormat(void 0, { maximumFractionDigits: 1 });
 var saveVersion = 4;
 var metaKey = "populous.session.v" + saveVersion;
 var snapshotKey = "populous.checkpoint.v" + saveVersion;
@@ -1743,9 +1788,57 @@ async function restoreSnapshot(meta2) {
     return null;
   }
 }
-function speciesDiet(spec) {
-  const food = spec.prey.length ? spec.prey.map((index) => SPECIES[index].name.toLowerCase()).join(", ") : spec.habitat === "land" ? "plants" : "algae";
-  return "Level " + spec.level + " \xB7 Eats " + food;
+var speciesNames = (indices) => indices.map((index) => SPECIES[index].name).join(", ");
+var speciesDiet = (spec) => spec.prey.length ? speciesNames(spec.prey) : spec.habitat === "land" ? "Plants" : "Algae";
+function speciesStats(title, rows) {
+  return "<section><h3>" + title + "</h3><dl>" + rows.map(
+    ([label, value]) => "<div><dt>" + label + "</dt><dd>" + value + "</dd></div>"
+  ).join("") + "</dl></section>";
+}
+function openSpeciesDetails(s) {
+  const spec = SPECIES[s], predators = predatorsBySpecies[s];
+  const { health, ageFraction, minSatiety, satietyChoices, newbornSatiety } = startingLifeform;
+  const startingCount = sim.history.range(0, 0, 1)[0]?.[s + 1];
+  const foodWeb = [
+    ["Diet", speciesDiet(spec)],
+    ["Hunted by", speciesNames(predators) || "None"],
+    ["Seeks food below", threshold.format(foodThreshold) + " satiety"]
+  ];
+  if (spec.prey.length) {
+    const radius = preySearchRadius[spec.habitat];
+    foodWeb.push(["Prey search radius", radius + " tiles"]);
+    if (spec.apex) {
+      foodWeb.push(
+        ["Extended prey search", radius * longRangeMultiplier + " tiles below " + threshold.format(longRangeHunger) + " satiety"],
+        ["Roaming without prey", "Up to " + roamingLegLength + " steps per leg"]
+      );
+    }
+  }
+  if (predators.length) foodWeb.push(["Predator detection", predatorDetectionRadius + " tiles"]);
+  const starting = [
+    ["Base starting population", number.format(spec.initial)],
+    ["Starting health", health + " points"],
+    ["Starting satiety", minSatiety + "\u2013" + (minSatiety + satietyChoices - 1) + " points"],
+    ["Starting age", "0\u2013" + number.format(Math.floor(spec.life * ageFraction) - 1) + " ticks"],
+    ["Starting cooldown", "0\u2013" + (spec.breed - 1) + " ticks"]
+  ];
+  if (startingCount !== void 0) starting.splice(1, 0, ["This world at tick 0", number.format(startingCount)]);
+  $("speciesTitle").textContent = spec.name;
+  $("speciesSummary").textContent = { land: "Land", water: "Water", both: "Land & water" }[spec.habitat] + " \xB7 Trophic level " + spec.level;
+  $("speciesPortrait").innerHTML = animalArt(spec.id, spec.color);
+  $("speciesDetails").innerHTML = speciesStats("Life cycle", [
+    ["Breeding cooldown", spec.breed + " ticks (" + baseBreedCooldown + " base + " + spec.breedDelay + " size)"],
+    ["Ready to breed from", breedingAge + " ticks old, " + breedingHealth + " health, " + threshold.format(foodThreshold) + " satiety"],
+    ["Birth cost per parent", breedingCost + " satiety"],
+    ["Newborn satiety", newbornSatiety + " points"],
+    ["Maximum lifespan", number.format(spec.life) + " ticks"]
+  ]) + speciesStats("Starting values", starting) + speciesStats("Food web", foodWeb) + speciesStats("Movement and survival", [
+    ["Base movement speed", number.format(spec.speed) + " tiles per tick"],
+    ["Satiety used", number.format(spec.hunger) + " points per tick"],
+    ["Starvation grace", spec.starvationGrace + " ticks at zero satiety"]
+  ]);
+  $("speciesDialog").showModal();
+  $("speciesDetails").scrollTop = 0;
 }
 function initializeUI() {
   for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon);
@@ -1759,33 +1852,30 @@ function initializeUI() {
     $("groups").append(h);
     for (const [s, spec] of SPECIES.entries()) {
       if (spec.habitat !== habitat) continue;
-      const button = document.createElement("button");
-      button.className = "speciesrow";
-      button.dataset.species = s;
-      button.setAttribute("aria-label", "Show " + spec.name.toLowerCase());
-      button.setAttribute("aria-pressed", "true");
-      button.setAttribute("aria-describedby", "diet" + s);
-      button.innerHTML = '<span class="specimenbox">' + animalArt(spec.id, spec.color) + '</span><span class="speciesinfo"><span class="spname">' + spec.name + '</span><span class="diet" id="diet' + s + '">' + speciesDiet(spec) + '</span></span><span class="amount" id="count' + s + '">0</span><span class="toggle"></span>';
-      button.onclick = () => {
+      const row = document.createElement("div");
+      row.className = "speciesrow";
+      row.innerHTML = '<button class="speciesopen" aria-haspopup="dialog" aria-label="' + spec.name + '" aria-describedby="diet' + s + '"><span class="specimenbox" aria-hidden="true">' + animalArt(spec.id, spec.color) + '</span><span class="speciesinfo"><span class="spname">' + spec.name + '</span><span class="diet" id="diet' + s + '">Level ' + spec.level + " \xB7 Eats " + speciesDiet(spec).toLowerCase() + '</span></span></button><span class="amount" id="count' + s + '">0</span><button class="speciesvisibility" data-species="' + s + '" aria-label="Show ' + spec.name.toLowerCase() + ' on the map" title="Toggle map visibility" aria-pressed="true"><span class="toggle"></span></button>';
+      row.firstElementChild.onclick = () => openSpeciesDetails(s);
+      row.lastElementChild.onclick = () => {
         settings.visible[s] = !settings.visible[s];
         refresh();
         saveMeta();
       };
-      $("groups").append(button);
+      $("groups").append(row);
     }
   }
   $("biomes").innerHTML = BIOMES.map((b) => '<span class="biomeitem"><span class="swatch" style="--color:' + b.color + '"></span>' + b.name + "</span>").join("");
   for (const [s, spec] of SPECIES.entries()) {
-    const b = document.createElement("button");
-    b.className = "series";
-    b.dataset.series = s;
-    b.innerHTML = '<span style="background:' + spec.color + '"></span>' + spec.name;
-    b.onclick = () => {
+    const entry = document.createElement("div");
+    entry.className = "series";
+    entry.innerHTML = '<button class="seriesvisibility" data-series="' + s + '" aria-label="Show ' + spec.name.toLowerCase() + ' on the graph" title="Toggle graph visibility" aria-pressed="true"><span style="--color:' + spec.color + '"></span></button><button class="seriesname" aria-haspopup="dialog">' + spec.name + "</button>";
+    entry.firstElementChild.onclick = () => {
       settings.series[s] = !settings.series[s];
       refresh();
       saveMeta();
     };
-    $("graphLegend").append(b);
+    entry.lastElementChild.onclick = () => openSpeciesDetails(s);
+    $("graphLegend").append(entry);
   }
 }
 function setView(view) {
@@ -1818,7 +1908,7 @@ function renderGraph() {
   $("timeline").value = bounds.end;
   $("timeline").disabled = bounds.span >= sim.tick;
   $("zoomIn").disabled = !settings.fit && settings.scale <= 1;
-  for (const b of $("graphLegend").children) b.setAttribute("aria-pressed", settings.series[+b.dataset.series]);
+  for (const b of $("graphLegend").querySelectorAll("[data-series]")) b.setAttribute("aria-pressed", settings.series[+b.dataset.series]);
 }
 function refresh() {
   if (!sim) return;

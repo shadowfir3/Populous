@@ -34,12 +34,17 @@ const roster = [
     speed:1.55,breedDelay:30,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
 ];
 const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
-const preySearchRadius={land:64,water:50,both:64};
-const foodThreshold=100/3;
-const longRangeHunger=foodThreshold/2;
-const predatorDetectionRadius=8;
-const roamingLegLength=96;
-const baseBreedCooldown=20;
+export const preySearchRadius={land:64,water:50,both:64};
+export const foodThreshold=100/3;
+export const longRangeHunger=foodThreshold/2;
+export const longRangeMultiplier=8;
+export const predatorDetectionRadius=8;
+export const roamingLegLength=96;
+export const baseBreedCooldown=20;
+export const breedingAge=12, breedingHealth=50, breedingCost=20;
+export const startingLifeform={
+  health:100, ageFraction:.35, minSatiety:55, satietyChoices:45, newbornSatiety:65
+};
 export const SPECIES=[];
 for(const spec of roster){
   const prey=spec.prey.map(id=>speciesIndex.get(id));
@@ -49,7 +54,7 @@ for(const spec of roster){
   SPECIES.push({...spec,prey,level,starvationGrace,breed});
 }
 const feedingOrder=SPECIES.map((_,index)=>index).reverse();
-const predatorsBySpecies=SPECIES.map(()=>[]);
+export const predatorsBySpecies=SPECIES.map(()=>[]);
 for(const [predator,{prey}] of SPECIES.entries()){
   for(const species of prey)predatorsBySpecies[species].push(predator);
 }
@@ -75,9 +80,9 @@ export class lifeform {
   get reproductionRate(){return 1/SPECIES[this.species].breed;}
   get hungerRate(){return SPECIES[this.species].hunger;}
   get hungry(){return this.saturation<foodThreshold;}
-  get ready(){return !this.hungry&&this.#reproductionState<=0&&this.health>=50&&this.age>=12;}
+  get ready(){return !this.hungry&&this.#reproductionState<=0&&this.health>=breedingHealth&&this.age>=breedingAge;}
   advance(){this.#reproductionState=Math.max(0,this.#reproductionState-1);this.age++;this.saturation=Math.max(0,this.saturation-this.hungerRate);}
-  reproduce(){this.#reproductionState=SPECIES[this.species].breed;this.saturation-=20;}
+  reproduce(){this.#reproductionState=SPECIES[this.species].breed;this.saturation-=breedingCost;}
   get vigor(){return (this.ready?150:0)+this.health-this.age/SPECIES[this.species].life*100;}
   loseHealthIfStarving(){
     if(this.saturation>0){
@@ -185,8 +190,11 @@ export class Simulation {
     }
   }
   spawn(s,p,initial=false){
-    const spec=SPECIES[s], age=initial?this.rand(Math.floor(spec.life*.35)):0;
-    this.insert(new lifeform(this.nextId++,s,p,age,100,initial?55+this.rand(45):65,initial?this.rand(spec.breed):spec.breed));
+    const spec=SPECIES[s], {health,ageFraction,minSatiety,satietyChoices,newbornSatiety}=startingLifeform;
+    const age=initial?this.rand(Math.floor(spec.life*ageFraction)):0;
+    const satiety=initial?minSatiety+this.rand(satietyChoices):newbornSatiety;
+    const cooldown=initial?this.rand(spec.breed):spec.breed;
+    this.insert(new lifeform(this.nextId++,s,p,age,health,satiety,cooldown));
   }
   seedPopulations(first=0){
     for(let s=first;s<SPECIES.length;s++){
@@ -371,7 +379,7 @@ export class Simulation {
     let target;
     if(hungry&&spec.prey.length){
       const localRadius=preySearchRadius[spec.habitat];
-      const radius=spec.apex&&a.saturation<longRangeHunger?localRadius*8:localRadius;
+      const radius=spec.apex&&a.saturation<longRangeHunger?localRadius*longRangeMultiplier:localRadius;
       const canApproach=b=>{
         const terrain=this.world.terrain;
         if(!fits(a.species,terrain[b.pos]))return false;

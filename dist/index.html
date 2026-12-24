@@ -36,6 +36,14 @@
  <div class="graphbottom"><div id="graphLegend"></div><label class="timeline">History position<input type="range" id="timeline" min="0" value="0" max="0"></label></div>
  </section>
 </main>
+<dialog id="speciesDialog" aria-labelledby="speciesTitle" aria-describedby="speciesSummary">
+ <header class="speciesdialoghead">
+  <span id="speciesPortrait" aria-hidden="true"></span>
+  <div><h2 id="speciesTitle"></h2><p id="speciesSummary"></p></div>
+  <form method="dialog"><button class="button" autofocus>Close</button></form>
+ </header>
+ <div id="speciesDetails"></div>
+</dialog>
 <dialog id="installDialog" aria-labelledby="installTitle">
  <div class="dialogbody">
   <h2 id="installTitle">Add Populous to your iPhone or iPad</h2>

@@ -1,9 +1,14 @@
 import {generateWorld,SIZE,BIOMES} from './world.mjs';
-import {Simulation,SPECIES} from './simulation.mjs';
+import {
+  Simulation,SPECIES,startingLifeform,baseBreedCooldown,breedingAge,breedingHealth,breedingCost,
+  foodThreshold,predatorsBySpecies,predatorDetectionRadius,preySearchRadius,
+  longRangeHunger,longRangeMultiplier,roamingLegLength
+} from './simulation.mjs';
 import {icon,animalArt} from './art.mjs';
 import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
+const threshold=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const saveVersion=4;
 const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.v'+saveVersion;
 const defaults=()=>({paused:false,speed:1,life:true,terrain:true,fertility:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
@@ -52,10 +57,64 @@ async function restoreSnapshot(meta){
     return saved.tick<=meta.tick&&Array.isArray(saved.animals)?saved:null;
   }catch{return null;}
 }
-function speciesDiet(spec){
-  const food=spec.prey.length?spec.prey.map(index=>SPECIES[index].name.toLowerCase()).join(', '):
-    spec.habitat==='land'?'plants':'algae';
-  return 'Level '+spec.level+' · Eats '+food;
+const speciesNames=indices=>indices.map(index=>SPECIES[index].name).join(', ');
+const speciesDiet=spec=>spec.prey.length?speciesNames(spec.prey):spec.habitat==='land'?'Plants':'Algae';
+function speciesStats(title,rows){
+  return '<section><h3>'+title+'</h3><dl>'+rows.map(([label,value])=>
+    '<div><dt>'+label+'</dt><dd>'+value+'</dd></div>'
+  ).join('')+'</dl></section>';
+}
+function openSpeciesDetails(s){
+  const spec=SPECIES[s], predators=predatorsBySpecies[s];
+  const {health,ageFraction,minSatiety,satietyChoices,newbornSatiety}=startingLifeform;
+  const startingCount=sim.history.range(0,0,1)[0]?.[s+1];
+
+  const foodWeb=[
+    ['Diet',speciesDiet(spec)],
+    ['Hunted by',speciesNames(predators)||'None'],
+    ['Seeks food below',threshold.format(foodThreshold)+' satiety']
+  ];
+  if(spec.prey.length){
+    const radius=preySearchRadius[spec.habitat];
+    foodWeb.push(['Prey search radius',radius+' tiles']);
+    if(spec.apex){
+      foodWeb.push(
+        ['Extended prey search',radius*longRangeMultiplier+' tiles below '+threshold.format(longRangeHunger)+' satiety'],
+        ['Roaming without prey','Up to '+roamingLegLength+' steps per leg']
+      );
+    }
+  }
+  if(predators.length)foodWeb.push(['Predator detection',predatorDetectionRadius+' tiles']);
+
+  const starting=[
+    ['Base starting population',number.format(spec.initial)],
+    ['Starting health',health+' points'],
+    ['Starting satiety',minSatiety+'–'+(minSatiety+satietyChoices-1)+' points'],
+    ['Starting age','0–'+number.format(Math.floor(spec.life*ageFraction)-1)+' ticks'],
+    ['Starting cooldown','0–'+(spec.breed-1)+' ticks']
+  ];
+  if(startingCount!==undefined)starting.splice(1,0,['This world at tick 0',number.format(startingCount)]);
+
+  $('speciesTitle').textContent=spec.name;
+  $('speciesSummary').textContent=({land:'Land',water:'Water',both:'Land & water'})[spec.habitat]+' · Trophic level '+spec.level;
+  $('speciesPortrait').innerHTML=animalArt(spec.id,spec.color);
+  $('speciesDetails').innerHTML=
+    speciesStats('Life cycle',[
+      ['Breeding cooldown',spec.breed+' ticks ('+baseBreedCooldown+' base + '+spec.breedDelay+' size)'],
+      ['Ready to breed from',breedingAge+' ticks old, '+breedingHealth+' health, '+threshold.format(foodThreshold)+' satiety'],
+      ['Birth cost per parent',breedingCost+' satiety'],
+      ['Newborn satiety',newbornSatiety+' points'],
+      ['Maximum lifespan',number.format(spec.life)+' ticks']
+    ])+
+    speciesStats('Starting values',starting)+
+    speciesStats('Food web',foodWeb)+
+    speciesStats('Movement and survival',[
+      ['Base movement speed',number.format(spec.speed)+' tiles per tick'],
+      ['Satiety used',number.format(spec.hunger)+' points per tick'],
+      ['Starvation grace',spec.starvationGrace+' ticks at zero satiety']
+    ]);
+  $('speciesDialog').showModal();
+  $('speciesDetails').scrollTop=0;
 }
 function initializeUI(){
   for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=icon(el.dataset.icon);
@@ -66,20 +125,25 @@ function initializeUI(){
     const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(glyph)+'</i>'+group;$('groups').append(h);
     for(const [s,spec] of SPECIES.entries()){
       if(spec.habitat!==habitat)continue;
-      const button=document.createElement('button');button.className='speciesrow';button.dataset.species=s;
-      button.setAttribute('aria-label','Show '+spec.name.toLowerCase());button.setAttribute('aria-pressed','true');
-      button.setAttribute('aria-describedby','diet'+s);
-      button.innerHTML='<span class="specimenbox">'+animalArt(spec.id,spec.color)+'</span>'+
-        '<span class="speciesinfo"><span class="spname">'+spec.name+'</span><span class="diet" id="diet'+s+'">'+speciesDiet(spec)+'</span></span>'+
-        '<span class="amount" id="count'+s+'">0</span><span class="toggle"></span>';
-      button.onclick=()=>{settings.visible[s]=!settings.visible[s];refresh();saveMeta();};$('groups').append(button);
+      const row=document.createElement('div');row.className='speciesrow';
+      row.innerHTML='<button class="speciesopen" aria-haspopup="dialog" aria-label="'+spec.name+'" aria-describedby="diet'+s+'">'+
+        '<span class="specimenbox" aria-hidden="true">'+animalArt(spec.id,spec.color)+'</span>'+
+        '<span class="speciesinfo"><span class="spname">'+spec.name+'</span><span class="diet" id="diet'+s+'">Level '+spec.level+' · Eats '+speciesDiet(spec).toLowerCase()+'</span></span></button>'+
+        '<span class="amount" id="count'+s+'">0</span>'+
+        '<button class="speciesvisibility" data-species="'+s+'" aria-label="Show '+spec.name.toLowerCase()+' on the map" title="Toggle map visibility" aria-pressed="true"><span class="toggle"></span></button>';
+      row.firstElementChild.onclick=()=>openSpeciesDetails(s);
+      row.lastElementChild.onclick=()=>{settings.visible[s]=!settings.visible[s];refresh();saveMeta();};
+      $('groups').append(row);
     }
   }
   $('biomes').innerHTML=BIOMES.map(b=>'<span class="biomeitem"><span class="swatch" style="--color:'+b.color+'"></span>'+b.name+'</span>').join('');
   for(const [s,spec] of SPECIES.entries()){
-    const b=document.createElement('button');b.className='series';b.dataset.series=s;
-    b.innerHTML='<span style="background:'+spec.color+'"></span>'+spec.name;
-    b.onclick=()=>{settings.series[s]=!settings.series[s];refresh();saveMeta();};$('graphLegend').append(b);
+    const entry=document.createElement('div');entry.className='series';
+    entry.innerHTML='<button class="seriesvisibility" data-series="'+s+'" aria-label="Show '+spec.name.toLowerCase()+' on the graph" title="Toggle graph visibility" aria-pressed="true"><span style="--color:'+spec.color+'"></span></button>'+
+      '<button class="seriesname" aria-haspopup="dialog">'+spec.name+'</button>';
+    entry.firstElementChild.onclick=()=>{settings.series[s]=!settings.series[s];refresh();saveMeta();};
+    entry.lastElementChild.onclick=()=>openSpeciesDetails(s);
+    $('graphLegend').append(entry);
   }
 }
 function setView(view){
@@ -103,7 +167,7 @@ function renderGraph(){
   graph.setAttribute('aria-label','Species population by simulation tick.'+(extinctions?' '+extinctions:''));
   $('timeline').max=sim.tick;$('timeline').min=Math.min(bounds.span,sim.tick);$('timeline').value=bounds.end;
   $('timeline').disabled=bounds.span>=sim.tick;$('zoomIn').disabled=!settings.fit&&settings.scale<=1;
-  for(const b of $('graphLegend').children)b.setAttribute('aria-pressed',settings.series[+b.dataset.series]);
+  for(const b of $('graphLegend').querySelectorAll('[data-series]'))b.setAttribute('aria-pressed',settings.series[+b.dataset.series]);
 }
 function refresh(){
   if(!sim)return;
