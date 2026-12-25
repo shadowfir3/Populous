@@ -11,6 +11,8 @@ Watch an ecosystem evolve on a living map. Fifteen groups, from plankton and rab
 
 The browser or installed app saves your world on the device.
 
+On startup, Populous restores the latest usable checkpoint and catches up a short gap when possible. A recovery notice shows if the world opened at an earlier tick. If no checkpoint can be opened, Populous can open a temporary recovery from the same world seed. Choose **Save this recovery** to replace the previous save.
+
 ## Add to an iPhone or iPad
 
 1. Open the published site in Safari. If you’re inside another app’s browser, tap **Install** in Populous to copy the address into Safari.

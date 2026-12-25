@@ -6,6 +6,7 @@ import {
 } from './simulation.mjs';
 import {icon,animalArt} from './art.mjs';
 import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
+import {readCheckpoint,replayRecentTicks,validTick,waitFrame} from './restore.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
 const threshold=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
@@ -17,23 +18,23 @@ let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,bu
 let graphWidth=0;
 let nextMaxRefresh=0;
 let inspectedTile=null;
+let keepSave=false,checkpointFailed=false;
 const newSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0];
-const waitFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
 function read(key){try{return JSON.parse(localStorage.getItem(key));}catch{return null;}}
 function status(text){$('saveStatus').lastElementChild.textContent=text;}
 function saveMeta(){
-  if(!sim || building)return;
+  if(!sim||building||keepSave)return;
   try{
     localStorage.setItem(metaKey,JSON.stringify({version:saveVersion,seed:world.seed,tick:sim.tick,settings}));
-    status('Saved locally');
+    status(checkpointFailed?'Checkpoint write failed':'Saved locally');
   }catch{status('Storage unavailable');}
 }
 function toBase64(bytes){
   let encoded='';for(let i=0;i<bytes.length;i+=16384)encoded+=String.fromCharCode(...bytes.subarray(i,i+16384));
   return btoa(encoded);
 }
-async function checkpoint(){
-  if(!sim||building||checkpointJob)return;
+async function checkpoint(replace=false){
+  if(!sim||building||checkpointJob===sim||(keepSave&&!replace))return false;
   const source=sim;checkpointJob=source;
   try{
     const value=JSON.stringify(source.save());
@@ -42,21 +43,19 @@ async function checkpoint(){
       const stream=new Blob([value]).stream().pipeThrough(new CompressionStream('gzip'));
       data=toBase64(new Uint8Array(await new Response(stream).arrayBuffer()));format='gzip';
     }
-    if(sim===source && !building)localStorage.setItem(snapshotKey,JSON.stringify({seed:world.seed,format,data}));
-  }catch{/* The seed and tick remain a deterministic recovery point when a checkpoint exceeds quota. */}
-  finally{checkpointJob=null;}
-}
-async function restoreSnapshot(meta){
-  const record=read('populous.checkpoint.v'+meta.version);if(!record || record.seed!==meta.seed)return null;
-  try{
-    let raw=record.data;
-    if(record.format==='gzip'){
-      const bytes=Uint8Array.from(atob(raw),c=>c.charCodeAt(0));
-      raw=await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    if(sim!==source||building)return false;
+    localStorage.setItem(snapshotKey,JSON.stringify({seed:world.seed,format,data}));
+    checkpointFailed=false;
+    saveMeta();
+    return true;
+  }catch{
+    if(sim===source&&!building){
+      checkpointFailed=true;
+      status('Checkpoint write failed');
     }
-    const saved=JSON.parse(raw);
-    return saved.tick<=meta.tick&&Array.isArray(saved.animals)?saved:null;
-  }catch{return null;}
+    return false;
+  }
+  finally{if(checkpointJob===source)checkpointJob=null;}
 }
 const speciesNames=indices=>indices.map(index=>SPECIES[index].name).join(', ');
 const speciesDiet=spec=>spec.prey.length?speciesNames(spec.prey):spec.habitat==='land'?'Plants':'Algae';
@@ -213,33 +212,70 @@ function schedule(){
     schedule();
   },max?0:680/settings.speed);
 }
-async function start(seed,meta){
-  building=true;stopTimer();$('dashboard').inert=true;$('graphView').inert=true;
-  $('loading').textContent=meta?'Restoring world…':'Generating terrain…';$('loading').hidden=false;
-  await waitFrame();
-  world=generateWorld(seed);
-  const saved=meta?await restoreSnapshot(meta):null;
-  const width=Math.max(2048,Math.ceil(innerWidth));
-  const upgrading=meta?.version===2;
-  let shouldReplay=meta&&!upgrading;
-  try{
-    sim=new Simulation(world,saved,width);
-    if(saved&&upgrading){
-      sim.expandPreviousRoster();
-      shouldReplay=true;
-    }
-  }catch{sim=new Simulation(world,null,width);}
-  if(shouldReplay){
-    while(sim.tick<meta.tick&&sim.animals.length){
-      const limit=performance.now()+35;
-      do{sim.step();}while(sim.tick<meta.tick&&sim.animals.length&&performance.now()<limit);
-      if(sim.tick<meta.tick)await waitFrame();
-    }
-  }
+function drawWorld(seed){
+  graphEnd=null;
   drawTerrain($('terrain'),world);drawLabels($('labels'),world);
   $('seed').textContent='World seed · '+seed.toString(16).toUpperCase().padStart(8,'0');
-  $('loading').hidden=true;$('dashboard').inert=false;$('graphView').inert=false;
-  building=false;graphEnd=null;setView(settings.view);schedule();void checkpoint();
+  setView(settings.view);
+}
+function recoveryNotice(message){
+  $('restoreMessage').textContent=message;
+  $('restoreNotice').hidden=!message;
+  $('saveRecovery').hidden=!keepSave||!sim;
+}
+async function start(seed,meta){
+  building=true;keepSave=false;checkpointFailed=false;sim=null;stopTimer();
+  recoveryNotice('');
+  $('dashboard').inert=true;$('graphView').inert=true;
+  $('dashboard').classList.remove('graphmode');$('graphView').hidden=true;
+  $('loading').textContent=meta?'Restoring world…':'Generating terrain…';$('loading').hidden=false;
+  try{
+    await waitFrame();
+    world=generateWorld(seed);
+    const width=Math.max(2048,Math.ceil(innerWidth));
+    const upgrading=meta?.version===2;
+    let restored=false,unreadable=false;
+    if(meta){
+      const {saved,unreadable:badRecord}=await readCheckpoint(localStorage.getItem('populous.checkpoint.v'+meta.version),seed);
+      unreadable=badRecord;
+      if(saved){
+        try{
+          sim=new Simulation(world,saved,width);
+          if(upgrading)sim.expandPreviousRoster();
+          await replayRecentTicks(sim,meta.tick);
+          drawWorld(seed);
+          restored=true;
+        }catch(error){
+          console.warn('Populous could not resume its checkpoint.',error);
+          unreadable=true;
+        }
+      }
+    }
+    if(!restored){
+      sim=new Simulation(world,null,width);
+      if(meta&&!upgrading)await replayRecentTicks(sim,meta.tick);
+      drawWorld(seed);
+    }
+    const behind=meta&&sim.tick<meta.tick;
+    keepSave=!restored&&(unreadable||behind);
+    if(keepSave){
+      recoveryNotice('Opened this world at tick '+number.format(sim.tick)+'. The recorded save at tick '+number.format(meta.tick)+' could not be restored. Save this recovery to replace it.');
+      status('Temporary recovery');
+    }else if(behind){
+      recoveryNotice('Resumed at tick '+number.format(sim.tick)+'. The latest recorded tick was '+number.format(meta.tick)+'.');
+    }
+    $('loading').hidden=true;$('dashboard').inert=false;$('graphView').inert=false;
+  }catch(error){
+    console.warn('Populous could not open the world.',error);
+    sim=null;
+    setView('atlas');
+    $('loading').textContent='World unavailable';
+    recoveryNotice('This world could not open. Use New world to start a fresh simulation.');
+    status('World unavailable');
+  }finally{
+    building=false;
+  }
+  if(sim){saveMeta();schedule();void checkpoint();}
 }
 function closeLayers(){$('layerMenu').hidden=true;$('layersButton').setAttribute('aria-expanded','false');}
 $('layersButton').onclick=()=>{const menu=$('layerMenu');menu.hidden=!menu.hidden;$('layersButton').setAttribute('aria-expanded',!menu.hidden);};
@@ -256,7 +292,7 @@ for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{
   settings.speed=b.dataset.speed==='max'?'max':Number(b.dataset.speed);
   refresh();saveMeta();schedule();
 };
-$('atlasTab').onclick=()=>{if(!building)setView('atlas');};$('graphTab').onclick=()=>{if(!building)setView('graph');};
+$('atlasTab').onclick=()=>{if(!building&&sim)setView('atlas');};$('graphTab').onclick=()=>{if(!building&&sim)setView('graph');};
 $('installApp').onclick=()=>{
   stopTimer();
   $('copyInstallLink').textContent='Copy link';
@@ -276,7 +312,21 @@ $('newWorld').onclick=()=>{if(building)return;stopTimer();$('resetDialog').showM
 $('cancelReset').onclick=()=>$('resetDialog').close();
 $('resetDialog').addEventListener('close',schedule);
 $('confirmReset').onclick=()=>{
-  $('resetDialog').close();settings=defaults();setView('atlas');void start(newSeed(),null);
+  $('resetDialog').close();settings=defaults();void start(newSeed(),null);
+};
+$('saveRecovery').onclick=async()=>{
+  const recovering=sim;
+  $('saveRecovery').disabled=true;
+  const saved=await checkpoint(true);
+  $('saveRecovery').disabled=false;
+  if(sim!==recovering||building)return;
+  if(saved){
+    keepSave=false;
+    saveMeta();
+    recoveryNotice('Recovered world saved.');
+  }else{
+    recoveryNotice('Could not save this recovery. Try again to replace the previous save.');
+  }
 };
 function zoom(factor){
   const width=Math.max(1,graphWidth);
@@ -350,25 +400,27 @@ window.addEventListener('resize',()=>{
   renderGraph();renderInspection();
 });
 initializeUI();
-const validSession=(session,version)=>session?.version===version&&Number.isInteger(session.seed)&&Number.isSafeInteger(session.tick)&&session.tick>=0;
-const meta=read(metaKey);
-const previous=read('populous.session.v3');
-if(validSession(meta,saveVersion)){
-  settings={...defaults(),...meta.settings};void start(meta.seed,meta);
-}else if(validSession(previous,3)){
-  settings={...defaults(),...previous.settings};void start(previous.seed,previous);
-}else{
-  const legacy=read('populous.session.v2');
-  const firstRun=read('populous.session.v1');
-  if(validSession(legacy,2)){
-    const fresh=defaults();
-    settings={...fresh,...legacy.settings};
-    settings.visible=fresh.visible.map((value,i)=>legacy.settings?.visible?.[i]??value);
-    settings.series=fresh.series.map((value,i)=>legacy.settings?.series?.[i]??value);
-    void start(legacy.seed,legacy);
-  }else if(validSession(firstRun,1)){
-    const fresh=defaults();
-    settings={...fresh,...firstRun.settings,visible:fresh.visible,series:fresh.series};
-    void start(firstRun.seed,null);
-  }else void start(newSeed(),null);
+function restoreSettings(meta){
+  const fresh=defaults(), stored=meta.settings;
+  settings={...fresh,...stored};
+  for(const key of ['visible','series']){
+    settings[key]=fresh[key].map((value,i)=>{
+      const previous=stored?.[key]?.[i];
+      return meta.version>1&&typeof previous==='boolean'?previous:value;
+    });
+  }
+  if(![1,2,4,'max'].includes(settings.speed))settings.speed=fresh.speed;
+  if(settings.view!=='graph')settings.view=fresh.view;
+  if(!Number.isFinite(settings.scale)||settings.scale<=0)settings.scale=fresh.scale;
 }
+function startSession(){
+  for(const version of [saveVersion,3,2,1]){
+    const meta=read('populous.session.v'+version);
+    if(meta?.version!==version||!Number.isInteger(meta.seed)||!validTick(meta.tick))continue;
+    restoreSettings(meta);
+    void start(meta.seed,version===1?null:meta);
+    return;
+  }
+  void start(newSeed(),null);
+}
+startSession();

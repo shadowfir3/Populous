@@ -56,6 +56,9 @@ h2{font:600 1.35rem/1.2 var(--serif);letter-spacing:-.64px}
 .live.idle{background:#ebe8de;border-color:#dbd7ca;color:#6a6350}.live.idle>span{background:#9b8a59}
 .dashboard{display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,32%);align-items:start;gap:21px}
 .panel{background:var(--paper);border:1px solid #cfd3c6;border-radius:10px;box-shadow:0 2px 5px #28382b05}
+.restoreNotice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:14px;padding:10px 14px;font-size:.875rem}
+.restoreNotice p{flex:1 1 270px}
+.restoreNotice button{min-height:44px}
 .mapcard{position:relative;min-width:0;overflow:hidden}
 .panelhead{min-height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;gap:12px;border-bottom:1px solid var(--line)}
 .titlegroup{gap:9px}.titlegroup>i{color:#5c7259}.titlegroup>i svg{width:18px;height:18px}
@@ -168,6 +171,7 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
 <main>
  <div class="pageheading"><div><div class="kicker"><span class="rule"></span><span id="seed">World seed</span></div><h1 id="pageTitle">World atlas</h1></div>
  <div class="world-actions"><span class="live" id="live"><span></span><b>Running</b></span><button class="button newworld" id="newWorld"><i data-icon="reset"></i>New world</button></div></div>
+ <div class="restoreNotice panel" id="restoreNotice" hidden><p id="restoreMessage" role="status"></p><button class="button" id="saveRecovery" hidden>Save this recovery</button></div>
  <div class="dashboard" id="dashboard">
   <section class="mapcard panel" id="mapcard" aria-label="World map">
    <div class="panelhead"><div class="titlegroup"><i data-icon="atlas"></i><h2>Biome map</h2></div><div class="maptools"><button id="layersButton" aria-expanded="false"><i data-icon="layers"></i>Layers<i data-icon="chevron"></i></button><span></span><button id="expand" class="iconbtn" title="Expand map" aria-label="Expand map"><i data-icon="expand"></i></button></div></div>
@@ -878,7 +882,7 @@ var Simulation = class {
     }
   }
   chooseRoamingLeg(a) {
-    const start2 = this.rand(dirs.length), previous2 = a.roamDirection;
+    const start2 = this.rand(dirs.length), previous = a.roamDirection;
     let bestScore = -Infinity;
     a.roamRemaining = 0;
     for (let i = 0; i < dirs.length; i++) {
@@ -892,7 +896,7 @@ var Simulation = class {
         if (p < 0 || !fits(a.species, this.world.terrain[p])) break;
         length++;
       }
-      const turn = previous2 < 0 ? 0 : Math.abs(direction - previous2);
+      const turn = previous < 0 ? 0 : Math.abs(direction - previous);
       const angle = Math.min(turn, dirs.length - turn);
       const score = length - (angle === 4 ? roamingLegLength : angle * 4);
       if (score <= bestScore) continue;
@@ -1716,6 +1720,86 @@ function drawGraph(canvas, sim2, settings2, windowScale, endTick, fit) {
   return { span, end, width, extinctions: markers };
 }
 
+// dist/restore.mjs
+var checkpointReadMs = 2500;
+var replayBudgetMs = 1500;
+var maxReplayTicks = 96;
+var waitFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
+var validTick = (tick) => Number.isSafeInteger(tick) && tick >= 0;
+var validPosition = (p) => Number.isInteger(p) && p >= 0 && p < CELLS;
+function validAnimals(rows) {
+  if (!Array.isArray(rows)) return false;
+  const occupied = /* @__PURE__ */ new Set();
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length < 7 || !row.every(Number.isFinite)) return false;
+    const [id, species, pos] = row;
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isInteger(species) || !SPECIES[species] || !validPosition(pos)) return false;
+    const cell = species * CELLS + pos;
+    if (occupied.has(cell)) return false;
+    occupied.add(cell);
+  }
+  return true;
+}
+function validCheckpoint(saved) {
+  if (!saved || !validTick(saved.tick) || !validTick(saved.random) || !validTick(saved.nextId) || saved.nextId < 1) return false;
+  if (!validAnimals(saved.animals)) return false;
+  if (saved.flora != null && (!Array.isArray(saved.flora) || saved.flora.length !== Math.ceil(CELLS / 32))) return false;
+  if (saved.patches != null && (!Array.isArray(saved.patches) || !saved.patches.every(
+    (entry) => Array.isArray(entry) && validPosition(entry[0]) && Array.isArray(entry[1]) && validTick(entry[1][0]) && validTick(entry[1][1]) && entry[1][1] <= saved.tick
+  ))) return false;
+  if (saved.history != null && (!Array.isArray(saved.history) || !saved.history.every(
+    (rows) => Array.isArray(rows) && rows.every((row) => Array.isArray(row) && row.length > 0 && row.every(Number.isFinite))
+  ))) return false;
+  return true;
+}
+async function inflate(data) {
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  const decoder = new TextDecoder();
+  const deadline = performance.now() + checkpointReadMs;
+  const timeout = setTimeout(() => {
+    void reader.cancel().catch(() => {
+    });
+  }, checkpointReadMs);
+  let json = "";
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (performance.now() >= deadline) throw new Error("Checkpoint read timed out");
+      if (done) return json + decoder.decode();
+      json += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    clearTimeout(timeout);
+    void reader.cancel().catch(() => {
+    });
+  }
+}
+async function readCheckpoint(text, seed) {
+  if (text === null) return { saved: null, unreadable: false };
+  try {
+    const record = JSON.parse(text);
+    if (!record || typeof record.data !== "string") throw new Error("Invalid checkpoint record");
+    if (record.seed !== seed) return { saved: null, unreadable: false };
+    const raw = record.format === "gzip" ? await inflate(record.data) : record.data;
+    const saved = JSON.parse(raw);
+    if (validCheckpoint(saved)) return { saved, unreadable: false };
+  } catch {
+  }
+  return { saved: null, unreadable: true };
+}
+async function replayRecentTicks(sim2, target) {
+  if (target - sim2.tick > maxReplayTicks) return;
+  const deadline = performance.now() + replayBudgetMs;
+  while (sim2.tick < target && sim2.animals.length && performance.now() < deadline) {
+    const frameEnd = Math.min(deadline, performance.now() + 35);
+    do {
+      sim2.step();
+    } while (sim2.tick < target && sim2.animals.length && performance.now() < frameEnd);
+    if (sim2.tick < target && sim2.animals.length && performance.now() < deadline) await waitFrame();
+  }
+}
+
 // dist/app.mjs
 var $ = (id) => document.getElementById(id);
 var number = new Intl.NumberFormat();
@@ -1735,8 +1819,9 @@ var building = false;
 var graphWidth = 0;
 var nextMaxRefresh = 0;
 var inspectedTile = null;
+var keepSave = false;
+var checkpointFailed = false;
 var newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
-var waitFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 function read(key) {
   try {
     return JSON.parse(localStorage.getItem(key));
@@ -1748,10 +1833,10 @@ function status(text) {
   $("saveStatus").lastElementChild.textContent = text;
 }
 function saveMeta() {
-  if (!sim || building) return;
+  if (!sim || building || keepSave) return;
   try {
     localStorage.setItem(metaKey, JSON.stringify({ version: saveVersion, seed: world.seed, tick: sim.tick, settings }));
-    status("Saved locally");
+    status(checkpointFailed ? "Checkpoint write failed" : "Saved locally");
   } catch {
     status("Storage unavailable");
   }
@@ -1761,8 +1846,8 @@ function toBase64(bytes) {
   for (let i = 0; i < bytes.length; i += 16384) encoded += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(encoded);
 }
-async function checkpoint() {
-  if (!sim || building || checkpointJob) return;
+async function checkpoint(replace = false) {
+  if (!sim || building || checkpointJob === sim || keepSave && !replace) return false;
   const source = sim;
   checkpointJob = source;
   try {
@@ -1773,25 +1858,19 @@ async function checkpoint() {
       data = toBase64(new Uint8Array(await new Response(stream).arrayBuffer()));
       format = "gzip";
     }
-    if (sim === source && !building) localStorage.setItem(snapshotKey, JSON.stringify({ seed: world.seed, format, data }));
+    if (sim !== source || building) return false;
+    localStorage.setItem(snapshotKey, JSON.stringify({ seed: world.seed, format, data }));
+    checkpointFailed = false;
+    saveMeta();
+    return true;
   } catch {
-  } finally {
-    checkpointJob = null;
-  }
-}
-async function restoreSnapshot(meta2) {
-  const record = read("populous.checkpoint.v" + meta2.version);
-  if (!record || record.seed !== meta2.seed) return null;
-  try {
-    let raw = record.data;
-    if (record.format === "gzip") {
-      const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-      raw = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    if (sim === source && !building) {
+      checkpointFailed = true;
+      status("Checkpoint write failed");
     }
-    const saved = JSON.parse(raw);
-    return saved.tick <= meta2.tick && Array.isArray(saved.animals) ? saved : null;
-  } catch {
-    return null;
+    return false;
+  } finally {
+    if (checkpointJob === source) checkpointJob = null;
   }
 }
 var speciesNames = (indices) => indices.map((index) => SPECIES[index].name).join(", ");
@@ -1973,48 +2052,84 @@ function schedule() {
     schedule();
   }, max ? 0 : 680 / settings.speed);
 }
-async function start(seed, meta2) {
-  building = true;
-  stopTimer();
-  $("dashboard").inert = true;
-  $("graphView").inert = true;
-  $("loading").textContent = meta2 ? "Restoring world\u2026" : "Generating terrain\u2026";
-  $("loading").hidden = false;
-  await waitFrame();
-  world = generateWorld(seed);
-  const saved = meta2 ? await restoreSnapshot(meta2) : null;
-  const width = Math.max(2048, Math.ceil(innerWidth));
-  const upgrading = meta2?.version === 2;
-  let shouldReplay = meta2 && !upgrading;
-  try {
-    sim = new Simulation(world, saved, width);
-    if (saved && upgrading) {
-      sim.expandPreviousRoster();
-      shouldReplay = true;
-    }
-  } catch {
-    sim = new Simulation(world, null, width);
-  }
-  if (shouldReplay) {
-    while (sim.tick < meta2.tick && sim.animals.length) {
-      const limit = performance.now() + 35;
-      do {
-        sim.step();
-      } while (sim.tick < meta2.tick && sim.animals.length && performance.now() < limit);
-      if (sim.tick < meta2.tick) await waitFrame();
-    }
-  }
+function drawWorld(seed) {
+  graphEnd = null;
   drawTerrain($("terrain"), world);
   drawLabels($("labels"), world);
   $("seed").textContent = "World seed \xB7 " + seed.toString(16).toUpperCase().padStart(8, "0");
-  $("loading").hidden = true;
-  $("dashboard").inert = false;
-  $("graphView").inert = false;
-  building = false;
-  graphEnd = null;
   setView(settings.view);
-  schedule();
-  void checkpoint();
+}
+function recoveryNotice(message) {
+  $("restoreMessage").textContent = message;
+  $("restoreNotice").hidden = !message;
+  $("saveRecovery").hidden = !keepSave || !sim;
+}
+async function start(seed, meta) {
+  building = true;
+  keepSave = false;
+  checkpointFailed = false;
+  sim = null;
+  stopTimer();
+  recoveryNotice("");
+  $("dashboard").inert = true;
+  $("graphView").inert = true;
+  $("dashboard").classList.remove("graphmode");
+  $("graphView").hidden = true;
+  $("loading").textContent = meta ? "Restoring world\u2026" : "Generating terrain\u2026";
+  $("loading").hidden = false;
+  try {
+    await waitFrame();
+    world = generateWorld(seed);
+    const width = Math.max(2048, Math.ceil(innerWidth));
+    const upgrading = meta?.version === 2;
+    let restored = false, unreadable = false;
+    if (meta) {
+      const { saved, unreadable: badRecord } = await readCheckpoint(localStorage.getItem("populous.checkpoint.v" + meta.version), seed);
+      unreadable = badRecord;
+      if (saved) {
+        try {
+          sim = new Simulation(world, saved, width);
+          if (upgrading) sim.expandPreviousRoster();
+          await replayRecentTicks(sim, meta.tick);
+          drawWorld(seed);
+          restored = true;
+        } catch (error) {
+          console.warn("Populous could not resume its checkpoint.", error);
+          unreadable = true;
+        }
+      }
+    }
+    if (!restored) {
+      sim = new Simulation(world, null, width);
+      if (meta && !upgrading) await replayRecentTicks(sim, meta.tick);
+      drawWorld(seed);
+    }
+    const behind = meta && sim.tick < meta.tick;
+    keepSave = !restored && (unreadable || behind);
+    if (keepSave) {
+      recoveryNotice("Opened this world at tick " + number.format(sim.tick) + ". The recorded save at tick " + number.format(meta.tick) + " could not be restored. Save this recovery to replace it.");
+      status("Temporary recovery");
+    } else if (behind) {
+      recoveryNotice("Resumed at tick " + number.format(sim.tick) + ". The latest recorded tick was " + number.format(meta.tick) + ".");
+    }
+    $("loading").hidden = true;
+    $("dashboard").inert = false;
+    $("graphView").inert = false;
+  } catch (error) {
+    console.warn("Populous could not open the world.", error);
+    sim = null;
+    setView("atlas");
+    $("loading").textContent = "World unavailable";
+    recoveryNotice("This world could not open. Use New world to start a fresh simulation.");
+    status("World unavailable");
+  } finally {
+    building = false;
+  }
+  if (sim) {
+    saveMeta();
+    schedule();
+    void checkpoint();
+  }
 }
 function closeLayers() {
   $("layerMenu").hidden = true;
@@ -2055,10 +2170,10 @@ for (const b of document.querySelectorAll("[data-speed]")) b.onclick = () => {
   schedule();
 };
 $("atlasTab").onclick = () => {
-  if (!building) setView("atlas");
+  if (!building && sim) setView("atlas");
 };
 $("graphTab").onclick = () => {
-  if (!building) setView("graph");
+  if (!building && sim) setView("graph");
 };
 $("installApp").onclick = () => {
   stopTimer();
@@ -2086,8 +2201,21 @@ $("resetDialog").addEventListener("close", schedule);
 $("confirmReset").onclick = () => {
   $("resetDialog").close();
   settings = defaults();
-  setView("atlas");
   void start(newSeed(), null);
+};
+$("saveRecovery").onclick = async () => {
+  const recovering = sim;
+  $("saveRecovery").disabled = true;
+  const saved = await checkpoint(true);
+  $("saveRecovery").disabled = false;
+  if (sim !== recovering || building) return;
+  if (saved) {
+    keepSave = false;
+    saveMeta();
+    recoveryNotice("Recovered world saved.");
+  } else {
+    recoveryNotice("Could not save this recovery. Try again to replace the previous save.");
+  }
 };
 function zoom(factor) {
   const width = Math.max(1, graphWidth);
@@ -2198,30 +2326,30 @@ window.addEventListener("resize", () => {
   renderInspection();
 });
 initializeUI();
-var validSession = (session, version) => session?.version === version && Number.isInteger(session.seed) && Number.isSafeInteger(session.tick) && session.tick >= 0;
-var meta = read(metaKey);
-var previous = read("populous.session.v3");
-if (validSession(meta, saveVersion)) {
-  settings = { ...defaults(), ...meta.settings };
-  void start(meta.seed, meta);
-} else if (validSession(previous, 3)) {
-  settings = { ...defaults(), ...previous.settings };
-  void start(previous.seed, previous);
-} else {
-  const legacy = read("populous.session.v2");
-  const firstRun = read("populous.session.v1");
-  if (validSession(legacy, 2)) {
-    const fresh = defaults();
-    settings = { ...fresh, ...legacy.settings };
-    settings.visible = fresh.visible.map((value, i) => legacy.settings?.visible?.[i] ?? value);
-    settings.series = fresh.series.map((value, i) => legacy.settings?.series?.[i] ?? value);
-    void start(legacy.seed, legacy);
-  } else if (validSession(firstRun, 1)) {
-    const fresh = defaults();
-    settings = { ...fresh, ...firstRun.settings, visible: fresh.visible, series: fresh.series };
-    void start(firstRun.seed, null);
-  } else void start(newSeed(), null);
+function restoreSettings(meta) {
+  const fresh = defaults(), stored = meta.settings;
+  settings = { ...fresh, ...stored };
+  for (const key of ["visible", "series"]) {
+    settings[key] = fresh[key].map((value, i) => {
+      const previous = stored?.[key]?.[i];
+      return meta.version > 1 && typeof previous === "boolean" ? previous : value;
+    });
+  }
+  if (![1, 2, 4, "max"].includes(settings.speed)) settings.speed = fresh.speed;
+  if (settings.view !== "graph") settings.view = fresh.view;
+  if (!Number.isFinite(settings.scale) || settings.scale <= 0) settings.scale = fresh.scale;
 }
+function startSession() {
+  for (const version of [saveVersion, 3, 2, 1]) {
+    const meta = read("populous.session.v" + version);
+    if (meta?.version !== version || !Number.isInteger(meta.seed) || !validTick(meta.tick)) continue;
+    restoreSettings(meta);
+    void start(meta.seed, version === 1 ? null : meta);
+    return;
+  }
+  void start(newSeed(), null);
+}
+startSession();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(error => {

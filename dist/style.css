@@ -40,6 +40,9 @@ h2{font:600 1.35rem/1.2 var(--serif);letter-spacing:-.64px}
 .live.idle{background:#ebe8de;border-color:#dbd7ca;color:#6a6350}.live.idle>span{background:#9b8a59}
 .dashboard{display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,32%);align-items:start;gap:21px}
 .panel{background:var(--paper);border:1px solid #cfd3c6;border-radius:10px;box-shadow:0 2px 5px #28382b05}
+.restoreNotice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:14px;padding:10px 14px;font-size:.875rem}
+.restoreNotice p{flex:1 1 270px}
+.restoreNotice button{min-height:44px}
 .mapcard{position:relative;min-width:0;overflow:hidden}
 .panelhead{min-height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;gap:12px;border-bottom:1px solid var(--line)}
 .titlegroup{gap:9px}.titlegroup>i{color:#5c7259}.titlegroup>i svg{width:18px;height:18px}
