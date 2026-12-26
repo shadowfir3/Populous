@@ -78,12 +78,13 @@ h2{font:600 1.35rem/1.2 var(--serif);letter-spacing:-.64px}
 .mapfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 17px;color:#6e776b;font-size:.72rem;border-top:1px solid var(--line)}
 .mapfoot>span{display:flex;align-items:center;gap:7px}.mapfoot svg{width:13px;height:13px}
 aside{display:flex;flex-direction:column;gap:15px;min-width:0}
-.tick{font-size:.75rem;color:#61715d;background:#eef0e6;border:1px solid #dbe0d2;border-radius:4px;padding:4px 7px;white-space:nowrap}
-.playback{display:flex;gap:10px;padding:15px 17px}
+.controls .panelhead{flex-wrap:wrap;gap:4px 10px;padding-block:8px}
+.tick{margin-inline-start:auto;max-width:100%;overflow-wrap:anywhere;font-size:.75rem;color:#61715d;background:#eef0e6;border:1px solid #dbe0d2;border-radius:4px;padding:4px 7px}
+.playback{display:flex;flex-wrap:wrap;gap:8px;padding:15px 17px}
 .pause{padding:10px 15px;border-radius:5px;color:#fffef2;background:var(--forest);min-height:35px}
 .pause svg{width:13px;height:13px}.playback>.pause{flex:1}
-.speeds{display:flex;border:1px solid #d4d8ca;border-radius:5px;padding:2px;background:#f0f1e8;flex:1.5}
-.speeds button{flex:1;padding:5px 6px;font:500 .8rem var(--mono);border-radius:3px;color:#6f796b}
+.speeds{display:flex;border:1px solid #d4d8ca;border-radius:5px;padding:2px;background:#f0f1e8;flex:2 0 152px}
+.speeds button{flex:1;min-height:34px;padding:5px 4px;font:500 .8rem var(--mono);border-radius:3px;color:#6f796b}
 .speeds button.selected{background:#fcfbf5;color:#2d4530;box-shadow:0 1px 3px #3c4b332c}
 .censusbody{padding:0 18px 12px}
 .total{display:flex;justify-content:space-between;align-items:center;padding:14px 0 12px}
@@ -124,7 +125,7 @@ main{padding-bottom:calc(40px + env(safe-area-inset-bottom,0px))}
 .graphmode .controls{display:flex;align-items:center;justify-content:space-between}
 .graphmode .controls .panelhead{border:0;gap:18px}.graphmode .controls .playback{width:300px}
 .graphview{margin-top:17px;overflow:hidden}
-.chartarea{position:relative;height:clamp(340px,58vh,700px);min-height:calc(330px + var(--extinction-space, 0px));margin:12px 12px 0}
+.chartarea{position:relative;height:clamp(356px,58vh,700px);min-height:calc(346px + var(--extinction-space, 0px));margin:12px 12px 0}
 #graph{position:absolute;inset:0;width:100%;height:100%}.charttools{gap:4px}.charttools button{font-size:.78rem}
 .graphbottom{border-top:1px solid var(--line);padding:13px 18px}
 #graphLegend{display:flex;gap:7px;flex-wrap:wrap}
@@ -180,8 +181,8 @@ dialog::backdrop{background:#26382c65}.dialogbody{padding:25px}.dialogbody h2{fo
    <div class="mapfoot"><span><i data-icon="grid"></i>1,080 × 1,080 px</span><span>10 km² per cell</span></div>
   </section>
   <aside>
-   <section class="panel controls"><div class="panelhead"><div class="titlegroup"><i data-icon="clock"></i><h2>Time controls</h2></div><span class="tick" id="tick">Tick 0</span></div>
-   <div class="playback"><button class="pause" id="pause"><i data-icon="pause"></i>Pause</button><div class="speeds" aria-label="Simulation speed"><button data-speed="1" class="selected" aria-pressed="true">1×</button><button data-speed="2" aria-pressed="false">2×</button><button data-speed="4" aria-pressed="false">4×</button><button data-speed="max" aria-pressed="false">Max</button></div></div></section>
+   <section class="panel controls"><div class="panelhead"><div class="titlegroup"><i data-icon="clock"></i><h2>Time controls</h2></div><span class="tick" id="tick">Tick 0 · 0 d</span></div>
+   <div class="playback"><button class="pause" id="pause"><i data-icon="pause"></i>Pause</button><div class="speeds" id="speeds" role="group" aria-label="Simulation speed"></div></div></section>
    <section class="panel census"><div class="panelhead"><div class="titlegroup"><i data-icon="leaf"></i><h2>Species census</h2></div><button id="master" class="eye" aria-label="Show all lifeforms" aria-pressed="true" title="Toggle all lifeforms"><i data-icon="eye"></i></button></div>
    <div class="censusbody"><div class="total"><div><div class="overline">Total population</div><strong id="total">0</strong></div><canvas id="spark" width="116" height="44" aria-label="Recent total population"></canvas></div><div id="groups"></div></div></section>
    <section class="panel biomelegend"><div class="panelhead"><div class="titlegroup"><i data-icon="layers"></i><h2>Biome key</h2></div></div><div id="biomes"></div></section>
@@ -1321,6 +1322,30 @@ function animalArt(id, color) {
   return '<svg class="specimen" aria-hidden="true" viewBox="-1 -1 ' + (width + 2) + " " + (rows.length + 2) + '" shape-rendering="crispEdges">' + paths2 + "</svg>";
 }
 
+// dist/time.mjs
+var daysPerTick = 15;
+var ticksPerMonth = 30 / daysPerTick;
+var monthsPerYear = 12;
+var ticksPerYear = ticksPerMonth * monthsPerYear;
+var number = new Intl.NumberFormat();
+function formatWorldAge(tick) {
+  const years = Math.floor(tick / ticksPerYear);
+  const months = Math.floor(tick % ticksPerYear / ticksPerMonth);
+  const days = tick % ticksPerMonth * daysPerTick;
+  const parts = [];
+  if (years) parts.push(number.format(years) + " yr");
+  if (months) parts.push(months + " mo");
+  if (days) parts.push(days + " d");
+  return parts.join(" ") || "0 d";
+}
+var formatTickAge = (tick) => "Tick " + number.format(tick) + " \xB7 " + formatWorldAge(tick);
+var formatTickDuration = (ticks) => number.format(ticks) + (ticks === 1 ? " tick" : " ticks") + " \xB7 " + formatWorldAge(ticks);
+var playbackSpeeds = [1, 4, 8, 16, "max"];
+var tickIntervalMs = 680;
+function playbackDelay(speed, elapsedMs = 0) {
+  return speed === "max" ? 0 : Math.max(0, tickIntervalMs / speed - elapsedMs);
+}
+
 // dist/render.mjs
 var tau = Math.PI * 2;
 var fertilityFrames = /* @__PURE__ */ new WeakMap();
@@ -1532,12 +1557,12 @@ function positionExtinctions(g, extinctions, visible, start2, end, xAt, left, ri
   const markers = extinctions.flatMap((event, species) => {
     if (!event || !visible[species] || event.tick < start2 || event.tick > end) return [];
     const { name, color } = SPECIES[species];
-    const tickText = formatTick.format(event.tick);
-    const text = name + " \xB7 " + (event.estimated ? "\u2248" : "") + tickText;
+    const tickText = formatTick.format(event.tick), age = formatWorldAge(event.tick);
+    const text = name + " \xB7 " + (event.estimated ? "\u2248" : "") + tickText + " (" + age + ")";
     const width = Math.min(right - left, Math.ceil(g.measureText(text).width) + 29);
     const anchor = xAt(event.tick);
     const leftEdge = Math.max(left, Math.min(right - width, anchor - width / 2));
-    return [{ anchor, leftEdge, width, text, name, color, tickText, estimated: event.estimated }];
+    return [{ anchor, leftEdge, width, text, name, color, tickText, age, estimated: event.estimated }];
   }).sort((a, b) => a.anchor - b.anchor);
   const rowEnds = [];
   for (const marker of [...markers].sort((a, b) => a.leftEdge - b.leftEdge)) {
@@ -1612,7 +1637,7 @@ function drawGraph(canvas, sim2, settings2, windowScale, endTick, fit) {
   const { extinctions } = sim2.history;
   const { markers, space } = positionExtinctions(g, extinctions, settings2.series, start2, end, xAt, left, right);
   canvas.parentElement.style.setProperty("--extinction-space", space + "px");
-  const h = canvas.clientHeight, top = 37 + space, bottom = h - 43, height = bottom - top;
+  const h = canvas.clientHeight, top = 37 + space, bottom = h - 59, height = bottom - top;
   const dpr = Math.min(2, devicePixelRatio || 1);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
@@ -1638,14 +1663,15 @@ function drawGraph(canvas, sim2, settings2, windowScale, endTick, fit) {
     g.lineTo(right, y);
     g.stroke();
   }
-  const divisions = w < 500 ? 2 : 6;
-  for (let i = 0; i <= divisions; i++) {
-    const x = left + i * width / divisions;
-    g.textAlign = i === divisions ? "right" : "center";
-    g.fillText(Math.round(start2 + i * (domainEnd - start2) / divisions).toLocaleString(), x, h - 23);
-  }
+  const divisions = Math.max(1, Math.min(6, Math.floor(width / 96), domainEnd - start2));
+  const labelWidth = Math.min(left * 2 - 4, width / divisions - 6);
   g.textAlign = "center";
-  g.fillText("Simulation tick", left + width / 2, h - 3);
+  for (let i = 0; i <= divisions; i++) {
+    const tick = Math.round(start2 + i * (domainEnd - start2) / divisions), x = xAt(tick);
+    g.fillText(formatTick.format(tick), x, h - 40, labelWidth);
+    g.fillText(formatWorldAge(tick), x, h - 24, labelWidth);
+  }
+  g.fillText("Tick / world age", left + width / 2, h - 4);
   g.globalAlpha = 0.7;
   g.setLineDash([4, 4]);
   const drawnMarkers = /* @__PURE__ */ new Set();
@@ -1699,22 +1725,22 @@ function drawGraph(canvas, sim2, settings2, windowScale, endTick, fit) {
   g.textAlign = "left";
   g.textBaseline = "middle";
   g.lineWidth = 1;
-  for (const { anchor, leftEdge, width: labelWidth, y, color } of markers) {
-    const labelAnchor = Math.max(leftEdge + 5, Math.min(leftEdge + labelWidth - 5, anchor));
+  for (const { anchor, leftEdge, width: labelWidth2, y, color } of markers) {
+    const labelAnchor = Math.max(leftEdge + 5, Math.min(leftEdge + labelWidth2 - 5, anchor));
     g.strokeStyle = color;
     g.beginPath();
     g.moveTo(labelAnchor, y + 8);
     g.lineTo(anchor, top);
     g.stroke();
   }
-  for (const { leftEdge, width: labelWidth, y, text, color } of markers) {
+  for (const { leftEdge, width: labelWidth2, y, text, color } of markers) {
     g.fillStyle = graphPaper;
-    g.fillRect(leftEdge, y - 8, labelWidth, 16);
+    g.fillRect(leftEdge, y - 8, labelWidth2, 16);
     g.fillStyle = color;
     g.strokeStyle = color;
     drawSkull(g, leftEdge + 9, y);
     g.fillStyle = graphInk;
-    g.fillText(text, leftEdge + 19, y, labelWidth - 24);
+    g.fillText(text, leftEdge + 19, y, labelWidth2 - 24);
   }
   drawEndLabels(g, endpoints, right, top, bottom);
   return { span, end, width, extinctions: markers };
@@ -1802,7 +1828,7 @@ async function replayRecentTicks(sim2, target) {
 
 // dist/app.mjs
 var $ = (id) => document.getElementById(id);
-var number = new Intl.NumberFormat();
+var number2 = new Intl.NumberFormat();
 var threshold = new Intl.NumberFormat(void 0, { maximumFractionDigits: 1 });
 var saveVersion = 4;
 var metaKey = "populous.session.v" + saveVersion;
@@ -1884,6 +1910,7 @@ function openSpeciesDetails(s) {
   const spec = SPECIES[s], predators = predatorsBySpecies[s];
   const { health, ageFraction, minSatiety, satietyChoices, newbornSatiety } = startingLifeform;
   const startingCount = sim.history.range(0, 0, 1)[0]?.[s + 1];
+  const maxStartingAge = Math.floor(spec.life * ageFraction) - 1, maxStartingCooldown = spec.breed - 1;
   const foodWeb = [
     ["Diet", speciesDiet(spec)],
     ["Hunted by", speciesNames(predators) || "None"],
@@ -1901,26 +1928,26 @@ function openSpeciesDetails(s) {
   }
   if (predators.length) foodWeb.push(["Predator detection", predatorDetectionRadius + " tiles"]);
   const starting = [
-    ["Base starting population", number.format(spec.initial)],
+    ["Base starting population", number2.format(spec.initial)],
     ["Starting health", health + " points"],
     ["Starting satiety", minSatiety + "\u2013" + (minSatiety + satietyChoices - 1) + " points"],
-    ["Starting age", "0\u2013" + number.format(Math.floor(spec.life * ageFraction) - 1) + " ticks"],
-    ["Starting cooldown", "0\u2013" + (spec.breed - 1) + " ticks"]
+    ["Starting age", "0\u2013" + number2.format(maxStartingAge) + " ticks \xB7 up to " + formatWorldAge(maxStartingAge)],
+    ["Starting cooldown", "0\u2013" + number2.format(maxStartingCooldown) + " ticks \xB7 up to " + formatWorldAge(maxStartingCooldown)]
   ];
-  if (startingCount !== void 0) starting.splice(1, 0, ["This world at tick 0", number.format(startingCount)]);
+  if (startingCount !== void 0) starting.splice(1, 0, ["This world at tick 0", number2.format(startingCount)]);
   $("speciesTitle").textContent = spec.name;
   $("speciesSummary").textContent = { land: "Land", water: "Water", both: "Land & water" }[spec.habitat] + " \xB7 Trophic level " + spec.level;
   $("speciesPortrait").innerHTML = animalArt(spec.id, spec.color);
   $("speciesDetails").innerHTML = speciesStats("Life cycle", [
-    ["Breeding cooldown", spec.breed + " ticks (" + baseBreedCooldown + " base + " + spec.breedDelay + " size)"],
-    ["Ready to breed from", breedingAge + " ticks old, " + breedingHealth + " health, " + threshold.format(foodThreshold) + " satiety"],
+    ["Breeding cooldown", formatTickDuration(spec.breed) + "<br>" + baseBreedCooldown + " base ticks + " + spec.breedDelay + " for size"],
+    ["Ready to breed from", formatTickDuration(breedingAge) + " old<br>" + breedingHealth + " health, " + threshold.format(foodThreshold) + " satiety"],
     ["Birth cost per parent", breedingCost + " satiety"],
     ["Newborn satiety", newbornSatiety + " points"],
-    ["Maximum lifespan", number.format(spec.life) + " ticks"]
+    ["Maximum lifespan", formatTickDuration(spec.life)]
   ]) + speciesStats("Starting values", starting) + speciesStats("Food web", foodWeb) + speciesStats("Movement and survival", [
-    ["Base movement speed", number.format(spec.speed) + " tiles per tick"],
-    ["Satiety used", number.format(spec.hunger) + " points per tick"],
-    ["Starvation grace", spec.starvationGrace + " ticks at zero satiety"]
+    ["Base movement speed", number2.format(spec.speed) + " tiles per tick"],
+    ["Satiety used", number2.format(spec.hunger) + " points per tick"],
+    ["Starvation grace", formatTickDuration(spec.starvationGrace) + " at zero satiety"]
   ]);
   $("speciesDialog").showModal();
   $("speciesDetails").scrollTop = 0;
@@ -1930,6 +1957,21 @@ function initializeUI() {
   const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
   $("installApp").hidden = installed || !document.querySelector("link[rel=manifest]");
   $("installLink").value = document.querySelector("link[rel=canonical]")?.href ?? location.href;
+  $("tick").title = "1 tick = " + daysPerTick + " simulated days";
+  for (const speed of playbackSpeeds) {
+    const b = document.createElement("button");
+    b.dataset.speed = speed;
+    b.textContent = speed === "max" ? "Max" : speed + "\xD7";
+    b.setAttribute("aria-pressed", String(speed === settings.speed));
+    b.classList.toggle("selected", speed === settings.speed);
+    b.onclick = () => {
+      settings.speed = speed;
+      refresh();
+      saveMeta();
+      schedule();
+    };
+    $("speeds").append(b);
+  }
   for (const [group, habitat, glyph] of [["Land", "land", "land"], ["Water", "water", "water"], ["Land & water", "both", "people"]]) {
     const h = document.createElement("div");
     h.className = "grouptitle";
@@ -1987,19 +2029,20 @@ function renderGraph() {
   const bounds = drawGraph(graph, sim, settings, settings.scale, graphEnd, settings.fit);
   if (!bounds) return;
   graphWidth = bounds.width;
-  const extinctions = bounds.extinctions.map(({ name, tickText, estimated }) => name + " extinct " + (estimated ? "by" : "at") + " tick " + tickText + ".").join(" ");
-  graph.setAttribute("aria-label", "Species population by simulation tick." + (extinctions ? " " + extinctions : ""));
+  const extinctions = bounds.extinctions.map(({ name, tickText, age, estimated }) => name + " extinct " + (estimated ? "by" : "at") + " tick " + tickText + " (" + age + ").").join(" ");
+  graph.setAttribute("aria-label", "Species population by simulation tick and world age." + (extinctions ? " " + extinctions : ""));
   $("timeline").max = sim.tick;
   $("timeline").min = Math.min(bounds.span, sim.tick);
   $("timeline").value = bounds.end;
+  $("timeline").setAttribute("aria-valuetext", formatTickAge(bounds.end));
   $("timeline").disabled = bounds.span >= sim.tick;
   $("zoomIn").disabled = !settings.fit && settings.scale <= 1;
   for (const b of $("graphLegend").querySelectorAll("[data-series]")) b.setAttribute("aria-pressed", settings.series[+b.dataset.series]);
 }
 function refresh() {
   if (!sim) return;
-  $("tick").textContent = "Tick " + number.format(sim.tick);
-  $("total").textContent = number.format(sim.animals.length);
+  $("tick").textContent = formatTickAge(sim.tick);
+  $("total").textContent = number2.format(sim.animals.length);
   const extinct = sim.animals.length === 0, paused = settings.paused || extinct;
   $("pause").innerHTML = icon(paused ? "play" : "pause") + (paused ? "Resume" : "Pause");
   $("pause").disabled = extinct;
@@ -2014,7 +2057,7 @@ function refresh() {
   for (const [id, key] of mapLayerControls) $(id).checked = settings[key];
   for (const b of document.querySelectorAll("[data-species]")) {
     const s = +b.dataset.species;
-    $("count" + s).textContent = number.format(sim.counts[s]);
+    $("count" + s).textContent = number2.format(sim.counts[s]);
     b.setAttribute("aria-pressed", settings.visible[s]);
   }
   if (settings.view === "atlas") {
@@ -2031,12 +2074,13 @@ function stopTimer() {
   clearTimeout(timer);
   timer = null;
 }
-function schedule() {
+function schedule(previousStart) {
   stopTimer();
   if (!sim || building || settings.paused || !sim.animals.length || $("resetDialog").open || $("installDialog").open || document.hidden) return;
   const max = settings.speed === "max";
+  const elapsed = typeof previousStart === "number" ? performance.now() - previousStart : 0;
   timer = setTimeout(() => {
-    const deadline = performance.now() + 8;
+    const started = performance.now(), deadline = started + 8;
     let checkpointDue;
     do {
       sim.step();
@@ -2049,8 +2093,8 @@ function schedule() {
       nextMaxRefresh = now + 33;
     }
     if (checkpointDue) void checkpoint();
-    schedule();
-  }, max ? 0 : 680 / settings.speed);
+    schedule(started);
+  }, playbackDelay(settings.speed, elapsed));
 }
 function drawWorld(seed) {
   graphEnd = null;
@@ -2107,10 +2151,10 @@ async function start(seed, meta) {
     const behind = meta && sim.tick < meta.tick;
     keepSave = !restored && (unreadable || behind);
     if (keepSave) {
-      recoveryNotice("Opened this world at tick " + number.format(sim.tick) + ". The recorded save at tick " + number.format(meta.tick) + " could not be restored. Save this recovery to replace it.");
+      recoveryNotice("Opened this world at " + formatTickAge(sim.tick) + ". The recorded save at " + formatTickAge(meta.tick) + " could not be restored. Save this recovery to replace it.");
       status("Temporary recovery");
     } else if (behind) {
-      recoveryNotice("Resumed at tick " + number.format(sim.tick) + ". The latest recorded tick was " + number.format(meta.tick) + ".");
+      recoveryNotice("Resumed at " + formatTickAge(sim.tick) + ". The latest recorded time was " + formatTickAge(meta.tick) + ".");
     }
     $("loading").hidden = true;
     $("dashboard").inert = false;
@@ -2162,12 +2206,6 @@ $("pause").onclick = () => {
   saveMeta();
   schedule();
   if (settings.paused) void checkpoint();
-};
-for (const b of document.querySelectorAll("[data-speed]")) b.onclick = () => {
-  settings.speed = b.dataset.speed === "max" ? "max" : Number(b.dataset.speed);
-  refresh();
-  saveMeta();
-  schedule();
 };
 $("atlasTab").onclick = () => {
   if (!building && sim) setView("atlas");
@@ -2292,11 +2330,11 @@ function renderInspection() {
   if (!inspectedTile) return;
   const { p, pinned } = inspectedTile, x = p % SIZE, y = Math.floor(p / SIZE);
   const food = sim.fertility(p), cap = world.capacity[p];
-  let html = "<b>" + BIOMES[world.terrain[p]].name + "</b>" + x + ", " + y + " \xB7 " + world.temperature[p] + " \xB0C avg.<br>Food units " + food + " / " + cap + "<br>Satiety from food " + number.format(food * floraSatietyPerUnit) + " / " + number.format(cap * floraSatietyPerUnit);
+  let html = "<b>" + BIOMES[world.terrain[p]].name + "</b>" + x + ", " + y + " \xB7 " + world.temperature[p] + " \xB0C avg.<br>Food units " + food + " / " + cap;
   for (const cells of sim.cells) {
     const animal = cells.get(p);
     if (!animal) continue;
-    html += '<div class="tileLifeform"><b>' + animal.name + "</b>Health " + number.format(animal.health) + " \xB7 Satiety " + number.format(animal.saturation) + "</div>";
+    html += '<div class="tileLifeform"><b>' + animal.name + "</b>Health " + number2.format(animal.health) + " \xB7 Satiety " + number2.format(animal.saturation) + "</div>";
   }
   const pop = $("inspect");
   if (pop.innerHTML !== html) pop.innerHTML = html;
@@ -2335,7 +2373,7 @@ function restoreSettings(meta) {
       return meta.version > 1 && typeof previous === "boolean" ? previous : value;
     });
   }
-  if (![1, 2, 4, "max"].includes(settings.speed)) settings.speed = fresh.speed;
+  if (!playbackSpeeds.includes(settings.speed)) settings.speed = fresh.speed;
   if (settings.view !== "graph") settings.view = fresh.view;
   if (!Number.isFinite(settings.scale) || settings.scale <= 0) settings.scale = fresh.scale;
 }

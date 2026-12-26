@@ -1,5 +1,6 @@
 import {BIOMES,SIZE,rng} from './world.mjs';
 import {SPECIES} from './simulation.mjs';
+import {formatWorldAge} from './time.mjs';
 const tau=Math.PI*2;
 const fertilityFrames=new WeakMap();
 const fertilityOpacity=Uint8Array.from({length:256},(_,amount)=>amount===0?0:Math.min(128,49+amount*1.3));
@@ -125,12 +126,12 @@ function positionExtinctions(g,extinctions,visible,start,end,xAt,left,right){
   const markers=extinctions.flatMap((event,species)=>{
     if(!event||!visible[species]||event.tick<start||event.tick>end)return [];
     const {name,color}=SPECIES[species];
-    const tickText=formatTick.format(event.tick);
-    const text=name+' · '+(event.estimated?'≈':'')+tickText;
+    const tickText=formatTick.format(event.tick), age=formatWorldAge(event.tick);
+    const text=name+' · '+(event.estimated?'≈':'')+tickText+' ('+age+')';
     const width=Math.min(right-left,Math.ceil(g.measureText(text).width)+29);
     const anchor=xAt(event.tick);
     const leftEdge=Math.max(left,Math.min(right-width,anchor-width/2));
-    return [{anchor,leftEdge,width,text,name,color,tickText,estimated:event.estimated}];
+    return [{anchor,leftEdge,width,text,name,color,tickText,age,estimated:event.estimated}];
   }).sort((a,b)=>a.anchor-b.anchor);
   const rowEnds=[];
   for(const marker of [...markers].sort((a,b)=>a.leftEdge-b.leftEdge)){
@@ -186,7 +187,7 @@ export function drawGraph(canvas,sim,settings,windowScale,endTick,fit){
   const {extinctions}=sim.history;
   const {markers,space}=positionExtinctions(g,extinctions,settings.series,start,end,xAt,left,right);
   canvas.parentElement.style.setProperty('--extinction-space',space+'px');
-  const h=canvas.clientHeight,top=37+space,bottom=h-43,height=bottom-top;
+  const h=canvas.clientHeight,top=37+space,bottom=h-59,height=bottom-top;
   const dpr=Math.min(2,devicePixelRatio||1);
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
   g.scale(dpr,dpr);
@@ -200,9 +201,15 @@ export function drawGraph(canvas,sim,settings,windowScale,endTick,fit){
     const y=top+i*height/4;g.textAlign='right';g.fillText(Math.round(maximum*(1-i/4)).toLocaleString(),left-10,y+4);
     g.strokeStyle='#d9ddce';g.setLineDash([4,5]);g.beginPath();g.moveTo(left,y);g.lineTo(right,y);g.stroke();
   }
-  const divisions=w<500?2:6;
-  for(let i=0;i<=divisions;i++){const x=left+i*width/divisions;g.textAlign=i===divisions?'right':'center';g.fillText(Math.round(start+i*(domainEnd-start)/divisions).toLocaleString(),x,h-23);}
-  g.textAlign='center';g.fillText('Simulation tick',left+width/2,h-3);
+  const divisions=Math.max(1,Math.min(6,Math.floor(width/96),domainEnd-start));
+  const labelWidth=Math.min(left*2-4,width/divisions-6);
+  g.textAlign='center';
+  for(let i=0;i<=divisions;i++){
+    const tick=Math.round(start+i*(domainEnd-start)/divisions), x=xAt(tick);
+    g.fillText(formatTick.format(tick),x,h-40,labelWidth);
+    g.fillText(formatWorldAge(tick),x,h-24,labelWidth);
+  }
+  g.fillText('Tick / world age',left+width/2,h-4);
   g.globalAlpha=.7;g.setLineDash([4,4]);
   const drawnMarkers=new Set();
   for(const {anchor,color} of markers){

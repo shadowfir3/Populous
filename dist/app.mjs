@@ -1,12 +1,13 @@
 import {generateWorld,SIZE,BIOMES} from './world.mjs';
 import {
   Simulation,SPECIES,startingLifeform,baseBreedCooldown,breedingAge,breedingHealth,breedingCost,
-  foodThreshold,floraSatietyPerUnit,predatorsBySpecies,predatorDetectionRadius,preySearchRadius,
+  foodThreshold,predatorsBySpecies,predatorDetectionRadius,preySearchRadius,
   longRangeHunger,longRangeMultiplier,roamingLegLength
 } from './simulation.mjs';
 import {icon,animalArt} from './art.mjs';
 import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 import {readCheckpoint,replayRecentTicks,validTick,waitFrame} from './restore.mjs';
+import {daysPerTick,formatTickAge,formatTickDuration,formatWorldAge,playbackDelay,playbackSpeeds} from './time.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
 const threshold=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
@@ -68,6 +69,7 @@ function openSpeciesDetails(s){
   const spec=SPECIES[s], predators=predatorsBySpecies[s];
   const {health,ageFraction,minSatiety,satietyChoices,newbornSatiety}=startingLifeform;
   const startingCount=sim.history.range(0,0,1)[0]?.[s+1];
+  const maxStartingAge=Math.floor(spec.life*ageFraction)-1, maxStartingCooldown=spec.breed-1;
 
   const foodWeb=[
     ['Diet',speciesDiet(spec)],
@@ -90,8 +92,8 @@ function openSpeciesDetails(s){
     ['Base starting population',number.format(spec.initial)],
     ['Starting health',health+' points'],
     ['Starting satiety',minSatiety+'–'+(minSatiety+satietyChoices-1)+' points'],
-    ['Starting age','0–'+number.format(Math.floor(spec.life*ageFraction)-1)+' ticks'],
-    ['Starting cooldown','0–'+(spec.breed-1)+' ticks']
+    ['Starting age','0–'+number.format(maxStartingAge)+' ticks · up to '+formatWorldAge(maxStartingAge)],
+    ['Starting cooldown','0–'+number.format(maxStartingCooldown)+' ticks · up to '+formatWorldAge(maxStartingCooldown)]
   ];
   if(startingCount!==undefined)starting.splice(1,0,['This world at tick 0',number.format(startingCount)]);
 
@@ -100,18 +102,18 @@ function openSpeciesDetails(s){
   $('speciesPortrait').innerHTML=animalArt(spec.id,spec.color);
   $('speciesDetails').innerHTML=
     speciesStats('Life cycle',[
-      ['Breeding cooldown',spec.breed+' ticks ('+baseBreedCooldown+' base + '+spec.breedDelay+' size)'],
-      ['Ready to breed from',breedingAge+' ticks old, '+breedingHealth+' health, '+threshold.format(foodThreshold)+' satiety'],
+      ['Breeding cooldown',formatTickDuration(spec.breed)+'<br>'+baseBreedCooldown+' base ticks + '+spec.breedDelay+' for size'],
+      ['Ready to breed from',formatTickDuration(breedingAge)+' old<br>'+breedingHealth+' health, '+threshold.format(foodThreshold)+' satiety'],
       ['Birth cost per parent',breedingCost+' satiety'],
       ['Newborn satiety',newbornSatiety+' points'],
-      ['Maximum lifespan',number.format(spec.life)+' ticks']
+      ['Maximum lifespan',formatTickDuration(spec.life)]
     ])+
     speciesStats('Starting values',starting)+
     speciesStats('Food web',foodWeb)+
     speciesStats('Movement and survival',[
       ['Base movement speed',number.format(spec.speed)+' tiles per tick'],
       ['Satiety used',number.format(spec.hunger)+' points per tick'],
-      ['Starvation grace',spec.starvationGrace+' ticks at zero satiety']
+      ['Starvation grace',formatTickDuration(spec.starvationGrace)+' at zero satiety']
     ]);
   $('speciesDialog').showModal();
   $('speciesDetails').scrollTop=0;
@@ -121,6 +123,15 @@ function initializeUI(){
   const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   $('installApp').hidden=installed||!document.querySelector('link[rel=manifest]');
   $('installLink').value=document.querySelector('link[rel=canonical]')?.href??location.href;
+  $('tick').title='1 tick = '+daysPerTick+' simulated days';
+  for(const speed of playbackSpeeds){
+    const b=document.createElement('button');
+    b.dataset.speed=speed;b.textContent=speed==='max'?'Max':speed+'×';
+    b.setAttribute('aria-pressed',String(speed===settings.speed));
+    b.classList.toggle('selected',speed===settings.speed);
+    b.onclick=()=>{settings.speed=speed;refresh();saveMeta();schedule();};
+    $('speeds').append(b);
+  }
   for(const [group,habitat,glyph] of [['Land','land','land'],['Water','water','water'],['Land & water','both','people']]){
     const h=document.createElement('div');h.className='grouptitle';h.innerHTML='<i>'+icon(glyph)+'</i>'+group;$('groups').append(h);
     for(const [s,spec] of SPECIES.entries()){
@@ -163,15 +174,16 @@ function renderGraph(){
   const bounds=drawGraph(graph,sim,settings,settings.scale,graphEnd,settings.fit);
   if(!bounds)return;
   graphWidth=bounds.width;
-  const extinctions=bounds.extinctions.map(({name,tickText,estimated})=>name+' extinct '+(estimated?'by':'at')+' tick '+tickText+'.').join(' ');
-  graph.setAttribute('aria-label','Species population by simulation tick.'+(extinctions?' '+extinctions:''));
+  const extinctions=bounds.extinctions.map(({name,tickText,age,estimated})=>name+' extinct '+(estimated?'by':'at')+' tick '+tickText+' ('+age+').').join(' ');
+  graph.setAttribute('aria-label','Species population by simulation tick and world age.'+(extinctions?' '+extinctions:''));
   $('timeline').max=sim.tick;$('timeline').min=Math.min(bounds.span,sim.tick);$('timeline').value=bounds.end;
+  $('timeline').setAttribute('aria-valuetext',formatTickAge(bounds.end));
   $('timeline').disabled=bounds.span>=sim.tick;$('zoomIn').disabled=!settings.fit&&settings.scale<=1;
   for(const b of $('graphLegend').querySelectorAll('[data-series]'))b.setAttribute('aria-pressed',settings.series[+b.dataset.series]);
 }
 function refresh(){
   if(!sim)return;
-  $('tick').textContent='Tick '+number.format(sim.tick);$('total').textContent=number.format(sim.animals.length);
+  $('tick').textContent=formatTickAge(sim.tick);$('total').textContent=number.format(sim.animals.length);
   const extinct=sim.animals.length===0,paused=settings.paused||extinct;
   $('pause').innerHTML=icon(paused?'play':'pause')+(paused?'Resume':'Pause');$('pause').disabled=extinct;
   $('live').classList.toggle('idle',paused);$('live').lastElementChild.textContent=extinct?'Extinct':paused?'Paused':'Running';
@@ -190,13 +202,14 @@ function refresh(){
   }else renderGraph();
 }
 function stopTimer(){clearTimeout(timer);timer=null;}
-function schedule(){
+function schedule(previousStart){
   stopTimer();
   if(!sim || building || settings.paused || !sim.animals.length || $('resetDialog').open || $('installDialog').open || document.hidden)return;
   const max=settings.speed==='max';
+  const elapsed=typeof previousStart==='number'?performance.now()-previousStart:0;
   timer=setTimeout(()=>{
     // At Max speed, run a short burst of complete ticks before yielding to the browser.
-    const deadline=performance.now()+8;
+    const started=performance.now(), deadline=started+8;
     let checkpointDue;
     do{
       sim.step();
@@ -209,8 +222,8 @@ function schedule(){
       nextMaxRefresh=now+33;
     }
     if(checkpointDue)void checkpoint();
-    schedule();
-  },max?0:680/settings.speed);
+    schedule(started);
+  },playbackDelay(settings.speed,elapsed));
 }
 function drawWorld(seed){
   graphEnd=null;
@@ -259,10 +272,10 @@ async function start(seed,meta){
     const behind=meta&&sim.tick<meta.tick;
     keepSave=!restored&&(unreadable||behind);
     if(keepSave){
-      recoveryNotice('Opened this world at tick '+number.format(sim.tick)+'. The recorded save at tick '+number.format(meta.tick)+' could not be restored. Save this recovery to replace it.');
+      recoveryNotice('Opened this world at '+formatTickAge(sim.tick)+'. The recorded save at '+formatTickAge(meta.tick)+' could not be restored. Save this recovery to replace it.');
       status('Temporary recovery');
     }else if(behind){
-      recoveryNotice('Resumed at tick '+number.format(sim.tick)+'. The latest recorded tick was '+number.format(meta.tick)+'.');
+      recoveryNotice('Resumed at '+formatTickAge(sim.tick)+'. The latest recorded time was '+formatTickAge(meta.tick)+'.');
     }
     $('loading').hidden=true;$('dashboard').inert=false;$('graphView').inert=false;
   }catch(error){
@@ -288,10 +301,6 @@ for(const [id,key] of mapLayerControls){
 }
 $('master').onclick=()=>{settings.life=!settings.life;refresh();saveMeta();};
 $('pause').onclick=()=>{settings.paused=!settings.paused;refresh();saveMeta();schedule();if(settings.paused)void checkpoint();};
-for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{
-  settings.speed=b.dataset.speed==='max'?'max':Number(b.dataset.speed);
-  refresh();saveMeta();schedule();
-};
 $('atlasTab').onclick=()=>{if(!building&&sim)setView('atlas');};$('graphTab').onclick=()=>{if(!building&&sim)setView('graph');};
 $('installApp').onclick=()=>{
   stopTimer();
@@ -375,7 +384,7 @@ function renderInspection(){
   const {p,pinned}=inspectedTile, x=p%SIZE, y=Math.floor(p/SIZE);
   const food=sim.fertility(p), cap=world.capacity[p];
   let html='<b>'+BIOMES[world.terrain[p]].name+'</b>'+x+', '+y+' · '+world.temperature[p]+' °C avg.'+
-    '<br>Food units '+food+' / '+cap+'<br>Satiety from food '+number.format(food*floraSatietyPerUnit)+' / '+number.format(cap*floraSatietyPerUnit);
+    '<br>Food units '+food+' / '+cap;
   for(const cells of sim.cells){
     const animal=cells.get(p);
     if(!animal)continue;
@@ -409,7 +418,7 @@ function restoreSettings(meta){
       return meta.version>1&&typeof previous==='boolean'?previous:value;
     });
   }
-  if(![1,2,4,'max'].includes(settings.speed))settings.speed=fresh.speed;
+  if(!playbackSpeeds.includes(settings.speed))settings.speed=fresh.speed;
   if(settings.view!=='graph')settings.view=fresh.view;
   if(!Number.isFinite(settings.scale)||settings.scale<=0)settings.scale=fresh.scale;
 }
