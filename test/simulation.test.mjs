@@ -463,10 +463,14 @@ test('a predator that arrives after movement can still stop a birth',()=>{
   sim.step();
   assert.equal(sim.counts[deer],2);
 });
-test('births use a 20-tick base cooldown plus a species size allowance',()=>{
+test('births use the current size-based or breeding-cycle cooldown',()=>{
   const p=450*SIZE+100;
-  assert.ok(SPECIES.every(s=>s.breed===20+s.breedDelay&&s.breed<100));
-  for(const [id,biome,cooldown] of [['copepod',WATER_BIOME,20],['oribi',2,25],['lion',2,58],['squid',WATER_BIOME,33],['human',2,50],['shark',WATER_BIOME,68]]){
+  const examples=[
+    ['copepod',WATER_BIOME,20],['oribi',2,25],['wildDog',2,24],['hyena',2,30],['lion',2,43],['fox',2,24],
+    ['silverfish',WATER_BIOME,24],['squid',WATER_BIOME,24],['toothfish',WATER_BIOME,24],
+    ['shark',WATER_BIOME,49],['human',2,43]
+  ];
+  for(const [id,biome,cooldown] of examples){
     const s=species(id),terrain=new Uint8Array(CELLS).fill(biome);
     const animals=[ready(1,s,p),ready(2,s,p+1)];
     const sim=new Simulation({...world,terrain},{tick:1,nextId:3,random:42,animals,patches:[],history:[]});
@@ -482,6 +486,13 @@ test('births use a 20-tick base cooldown plus a species size allowance',()=>{
       assert.equal(a.ready,true,id);
     }
   }
+});
+test('loading a checkpoint caps remaining cooldowns at the new species intervals',()=>{
+  const lion=ready(1,species('lion'),land), shark=ready(2,species('shark'),water), human=ready(3,species('human'),land);
+  lion[6]=58; shark[6]=68; human[6]=9;
+  const saved={tick:64,nextId:4,random:42,animals:[lion,shark,human],patches:[],history:[]};
+  const resumed=new Simulation(world,saved);
+  assert.deepEqual(resumed.animals.map(a=>a.save()[6]),[43,49,9]);
 });
 test('a birth in a crowded neighborhood displaces a neighbor and preserves unique occupancy',()=>{
   const pos=world.terrain.findIndex((b,i)=>b===2&&i%SIZE>3&&i%SIZE<SIZE-4&&i>3*SIZE&&[-2,-1,0,1,2].every(dx=>[-2,-1,0,1,2].every(dy=>world.terrain[i+dx+dy*SIZE]!==WATER_BIOME)));

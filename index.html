@@ -355,6 +355,37 @@ function generateWorld(seed) {
   return { seed, terrain, temperature, capacity, initialFlora, rockyRidges, rgba, counts };
 }
 
+// dist/time.mjs
+var daysPerTick = 15;
+var ticksPerMonth = 30 / daysPerTick;
+var monthsPerYear = 12;
+var ticksPerYear = ticksPerMonth * monthsPerYear;
+var number = new Intl.NumberFormat();
+var compactYears = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 0 });
+function formatClockAge(tick) {
+  const years = Math.floor(tick / ticksPerYear);
+  const yearText = years < 1e4 ? String(years).padStart(4, "0") : compactYears.format(years).padStart(4, " ");
+  const days = String(tick % ticksPerYear * daysPerTick).padStart(3, "0");
+  return yearText + "y " + days + "d";
+}
+function formatWorldAge(tick) {
+  const years = Math.floor(tick / ticksPerYear);
+  const months = Math.floor(tick % ticksPerYear / ticksPerMonth);
+  const days = tick % ticksPerMonth * daysPerTick;
+  const parts = [];
+  if (years) parts.push(number.format(years) + " yr");
+  if (months) parts.push(months + " mo");
+  if (days) parts.push(days + " d");
+  return parts.join(" ") || "0 d";
+}
+var formatTickAge = (tick) => "Tick " + number.format(tick) + " \xB7 " + formatWorldAge(tick);
+var formatTickDuration = (ticks) => number.format(ticks) + (ticks === 1 ? " tick" : " ticks") + " \xB7 " + formatWorldAge(ticks);
+var playbackSpeeds = [1, 4, 8, 16, "max"];
+var tickIntervalMs = 680;
+function playbackDelay(speed, elapsedMs = 0) {
+  return speed === "max" ? 0 : Math.max(0, tickIntervalMs / speed - elapsedMs);
+}
+
 // dist/simulation.mjs
 var roster = [
   {
@@ -403,7 +434,7 @@ var roster = [
     habitat: "land",
     color: "#855e86",
     speed: 1.56,
-    breedDelay: 16,
+    breedingIntervalDays: 362,
     hunger: 0.19,
     life: 1190,
     initial: 63,
@@ -416,7 +447,7 @@ var roster = [
     habitat: "land",
     color: "#b46572",
     speed: 1.47,
-    breedDelay: 22,
+    breedingIntervalDays: 449,
     hunger: 0.18,
     life: 1260,
     initial: 58,
@@ -430,7 +461,7 @@ var roster = [
     color: "#bc562f",
     apex: true,
     speed: 1.55,
-    breedDelay: 38,
+    breedingIntervalDays: 649,
     hunger: 0.16,
     life: 1400,
     initial: 51,
@@ -482,7 +513,7 @@ var roster = [
     habitat: "water",
     color: "#5486a3",
     speed: 1.34,
-    breedDelay: 8,
+    breedingIntervalDays: 365,
     hunger: 0.115,
     life: 920,
     initial: 107,
@@ -495,7 +526,7 @@ var roster = [
     habitat: "water",
     color: "#62589c",
     speed: 1.65,
-    breedDelay: 13,
+    breedingIntervalDays: 365,
     hunger: 0.085,
     life: 1200,
     initial: 42,
@@ -508,7 +539,7 @@ var roster = [
     habitat: "water",
     color: "#3c656a",
     speed: 1.87,
-    breedDelay: 27,
+    breedingIntervalDays: 365,
     hunger: 0.075,
     life: 1490,
     initial: 30,
@@ -521,7 +552,7 @@ var roster = [
     habitat: "land",
     color: "#b97458",
     speed: 1.38,
-    breedDelay: 12,
+    breedingIntervalDays: 365,
     hunger: 0.12,
     life: 1200,
     initial: 35,
@@ -535,7 +566,7 @@ var roster = [
     color: "#3c5371",
     apex: true,
     speed: 1.82,
-    breedDelay: 48,
+    breedingIntervalDays: 730,
     hunger: 0.045,
     life: 1510,
     initial: 16,
@@ -549,7 +580,7 @@ var roster = [
     color: "#703e57",
     apex: true,
     speed: 1.55,
-    breedDelay: 30,
+    breedingIntervalDays: 639,
     hunger: 0.037,
     life: 1740,
     initial: 28,
@@ -580,7 +611,7 @@ for (const spec of roster) {
   const prey = spec.prey.map((id) => speciesIndex.get(id));
   const level = prey.length ? 1 + Math.max(...prey.map((index) => SPECIES[index].level)) : 2;
   const starvationGrace = 2 * (level - 2);
-  const breed = baseBreedCooldown + spec.breedDelay;
+  const breed = spec.breedingIntervalDays === void 0 ? baseBreedCooldown + spec.breedDelay : Math.max(1, Math.round(spec.breedingIntervalDays / daysPerTick));
   SPECIES.push({ ...spec, prey, level, starvationGrace, breed });
 }
 var feedingOrder = SPECIES.map((_, index) => index).reverse();
@@ -1327,37 +1358,6 @@ function animalArt(id, color) {
   return '<svg class="specimen" aria-hidden="true" viewBox="-1 -1 ' + (width + 2) + " " + (rows.length + 2) + '" shape-rendering="crispEdges">' + paths2 + "</svg>";
 }
 
-// dist/time.mjs
-var daysPerTick = 15;
-var ticksPerMonth = 30 / daysPerTick;
-var monthsPerYear = 12;
-var ticksPerYear = ticksPerMonth * monthsPerYear;
-var number = new Intl.NumberFormat();
-var compactYears = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 0 });
-function formatClockAge(tick) {
-  const years = Math.floor(tick / ticksPerYear);
-  const yearText = years < 1e4 ? String(years).padStart(4, "0") : compactYears.format(years).padStart(4, " ");
-  const days = String(tick % ticksPerYear * daysPerTick).padStart(3, "0");
-  return yearText + "y " + days + "d";
-}
-function formatWorldAge(tick) {
-  const years = Math.floor(tick / ticksPerYear);
-  const months = Math.floor(tick % ticksPerYear / ticksPerMonth);
-  const days = tick % ticksPerMonth * daysPerTick;
-  const parts = [];
-  if (years) parts.push(number.format(years) + " yr");
-  if (months) parts.push(months + " mo");
-  if (days) parts.push(days + " d");
-  return parts.join(" ") || "0 d";
-}
-var formatTickAge = (tick) => "Tick " + number.format(tick) + " \xB7 " + formatWorldAge(tick);
-var formatTickDuration = (ticks) => number.format(ticks) + (ticks === 1 ? " tick" : " ticks") + " \xB7 " + formatWorldAge(ticks);
-var playbackSpeeds = [1, 4, 8, 16, "max"];
-var tickIntervalMs = 680;
-function playbackDelay(speed, elapsedMs = 0) {
-  return speed === "max" ? 0 : Math.max(0, tickIntervalMs / speed - elapsedMs);
-}
-
 // dist/render.mjs
 var tau = Math.PI * 2;
 var fertilityFrames = /* @__PURE__ */ new WeakMap();
@@ -1923,6 +1923,7 @@ function openSpeciesDetails(s) {
   const { health, ageFraction, minSatiety, satietyChoices, newbornSatiety } = startingLifeform;
   const startingCount = sim.history.range(0, 0, 1)[0]?.[s + 1];
   const maxStartingAge = Math.floor(spec.life * ageFraction) - 1, maxStartingCooldown = spec.breed - 1;
+  const cooldownBasis = spec.breedingIntervalDays === void 0 ? baseBreedCooldown + " base ticks + " + spec.breedDelay + " for size" : "Model interval " + number2.format(spec.breedingIntervalDays) + " days";
   const foodWeb = [
     ["Diet", speciesDiet(spec)],
     ["Hunted by", speciesNames(predators) || "None"],
@@ -1951,7 +1952,7 @@ function openSpeciesDetails(s) {
   $("speciesSummary").textContent = { land: "Land", water: "Water", both: "Land & water" }[spec.habitat] + " \xB7 Trophic level " + spec.level;
   $("speciesPortrait").innerHTML = animalArt(spec.id, spec.color);
   $("speciesDetails").innerHTML = speciesStats("Life cycle", [
-    ["Breeding cooldown", formatTickDuration(spec.breed) + "<br>" + baseBreedCooldown + " base ticks + " + spec.breedDelay + " for size"],
+    ["Breeding cooldown", formatTickDuration(spec.breed) + "<br>" + cooldownBasis],
     ["Ready to breed from", formatTickDuration(breedingAge) + " old<br>" + breedingHealth + " health, " + threshold.format(foodThreshold) + " satiety"],
     ["Birth cost per parent", breedingCost + " satiety"],
     ["Newborn satiety", newbornSatiety + " points"],

@@ -8,7 +8,7 @@ Levels describe who eats whom. The order in the **Diet** column determines which
 
 - **Base population** is the starting headcount before the world seed varies it by up to about 9%. The census profile shows the actual tick-zero count when it is available.
 - **Speed** is the base movement rate in tiles per tick. **Satiety used** is the number of points the lifeform spends each tick.
-- **Lifespan** is the maximum age. **Breeding cooldown** is the 20-tick base plus the species’ size allowance. **Starvation grace** is the number of ticks at zero satiety before health starts to drop.
+- **Lifespan** is the maximum age. **Breeding cooldown** comes from a reference breeding interval where available, or from the 20-tick base plus a size allowance. **Starvation grace** is the number of ticks at zero satiety before health starts to drop.
 - **Starting individuals** have 100 health and 55–99 satiety. The seed assigns an age below 35% of the species’ lifespan and a cooldown from zero to one tick below its full value. Newborns start at age zero with 100 health, 65 satiety, and the full cooldown.
 
 ## Land species
@@ -30,10 +30,10 @@ Deer, rabbits, and buffalo graze on plants. Deer have the largest base land popu
 | Deer | 450 | 0.82 | 0.51 | 800 | 44 | 0 |
 | Rabbits | 405 | 0.75 | 0.47 | 790 | 25 | 0 |
 | Buffalo | 350 | 0.66 | 0.46 | 910 | 68 | 0 |
-| Wild dogs | 63 | 1.56 | 0.19 | 1,190 | 36 | 2 |
-| Hyenas | 58 | 1.47 | 0.18 | 1,260 | 42 | 2 |
-| Lions | 51 | 1.55 | 0.16 | 1,400 | 58 | 2 |
-| Foxes | 35 | 1.38 | 0.12 | 1,200 | 32 | 2 |
+| Wild dogs | 63 | 1.56 | 0.19 | 1,190 | 24 | 2 |
+| Hyenas | 58 | 1.47 | 0.18 | 1,260 | 30 | 2 |
+| Lions | 51 | 1.55 | 0.16 | 1,400 | 43 | 2 |
+| Foxes | 35 | 1.38 | 0.12 | 1,200 | 24 | 2 |
 
 ## Water species
 
@@ -54,10 +54,10 @@ Plankton and shrimp eat algae. Small and medium fish hunt both grazers, and medi
 | Plankton | 445 | 0.58 | 0.74 | 580 | 20 | 0 |
 | Shrimp | 405 | 0.78 | 0.67 | 645 | 22 | 0 |
 | Small fish | 120 | 1.24 | 0.15 | 990 | 24 | 2 |
-| Medium fish | 107 | 1.34 | 0.115 | 920 | 28 | 4 |
-| Squid | 42 | 1.65 | 0.085 | 1,200 | 33 | 6 |
-| Large fish | 30 | 1.87 | 0.075 | 1,490 | 47 | 8 |
-| Sharks | 16 | 1.82 | 0.045 | 1,510 | 68 | 10 |
+| Medium fish | 107 | 1.34 | 0.115 | 920 | 24 | 4 |
+| Squid | 42 | 1.65 | 0.085 | 1,200 | 24 | 6 |
+| Large fish | 30 | 1.87 | 0.075 | 1,490 | 24 | 8 |
+| Sharks | 16 | 1.82 | 0.045 | 1,510 | 49 | 10 |
 
 ## Humans
 
@@ -65,6 +65,26 @@ Humans can move and hunt on land and in water. They occupy trophic level 8 with 
 
 | Base population | Speed (tiles/tick) | Satiety used (points/tick) | Lifespan (ticks) | Breeding cooldown (ticks) | Starvation grace (ticks) |
 |---:|---:|---:|---:|---:|---:|
-| 28 | 1.55 | 0.037 | 1,740 | 50 | 12 |
+| 28 | 1.55 | 0.037 | 1,740 | 43 | 12 |
+
+## Breeding interval sources
+
+The simulation divides each reference interval by 15 days and rounds to the nearest tick. For mammals, the interval is the time between births or litters. For seasonally spawning fish, an annual opportunity is used as the model interval. Individual fish may skip seasons.
+
+| Group | Representative species | Basis | Days used | Cooldown (ticks) |
+|---|---|---|---:|---:|
+| Wild dogs | African wild dog (*Lycaon pictus*) | AnAge inter-litter interval | 362 | 24 |
+| Hyenas | Spotted hyena (*Crocuta crocuta*) | AnAge inter-litter interval | 449 | 30 |
+| Lions | Lion (*Panthera leo*) | AnAge inter-litter interval | 649 | 43 |
+| Foxes | Red fox (*Vulpes vulpes*) | AnAge inter-litter interval | 365 | 24 |
+| Medium fish | Antarctic silverfish (*Pleuragramma antarctica*) | FishBase seasonal spawning records | 365 | 24 |
+| Squid | Glacial squid (*Psychroteuthis glacialis*) | Annual cohort proxy for a squid that typically breeds once | 365 | 24 |
+| Large fish | Antarctic toothfish (*Dissostichus mawsoni*) | FishBase records August–September spawning in the Ross Sea | 365 | 24 |
+| Sharks | Blue shark (*Prionace glauca*) | FishBase record of half a spawning cycle per year | 730 | 49 |
+| Humans | Human (*Homo sapiens*) | AnAge interbirth interval | 639 | 43 |
+
+The shark calibration uses the two-year FishBase estimate. AnAge reports a shorter interval of 365 days for blue shark. SeaLifeBase describes adult squid dying after spawning or brooding. The one-year squid value is a gameplay proxy for cohort turnover.
+
+Sources for the intervals and reproductive modes. [AnAge](https://genomics.senescence.info/species/) · [AnAge data snapshot](https://github.com/trwilcoxson/animal-longevity-analysis/blob/4beecc5510b822154996126fafd1fd31509bfbf1/data/anage_data.txt) · [FishBase release](https://github.com/ropensci/rfishbase/releases/tag/fb-21.06) · [SeaLifeBase release](https://github.com/ropensci/rfishbase/releases/tag/slb-21.08)
 
 [Back to the README](README.md)

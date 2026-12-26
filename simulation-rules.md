@@ -28,7 +28,7 @@ Feeding happens on the tile where a hungry lifeform ends its movement. A grazer 
 
 Breeding requires age of at least 12 ticks, health of at least 50, satiety of at least one-third, and zero cooldown. Both parents must be ready, belong to the same species, and occupy adjacent tiles. Flight earlier in the tick or predator detection at the breeding stage rules out either parent.
 
-A successful birth places one newborn on a legal neighboring tile. In a crowded area, the simulation can shift a row of same-species individuals toward a free tile to make room. Each parent spends 20 satiety and begins its species’ cooldown of 20 ticks plus a size allowance. The smallest total is 20 ticks for plankton. Buffalo and sharks have the longest cooldown at 68 ticks.
+A successful birth places one newborn on a legal neighboring tile. In a crowded area, the simulation can shift a row of same-species individuals toward a free tile to make room. Each parent spends 20 satiety and begins its species’ cooldown. Published breeding intervals and seasonal proxies are rounded to the nearest 15-day tick. Other groups use a 20-tick base plus a size allowance. [Breeding interval sources](species.md#breeding-interval-sources)
 
 At zero satiety, predators receive two ticks of starvation grace per trophic level above the grazers’ level 2. Grazers start losing health immediately at zero satiety. After the grace period, a starving lifeform loses three health per tick. Eating resets the starvation count. Satiety above 55 restores one health per tick, up to 100.
 

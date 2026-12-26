@@ -70,6 +70,9 @@ function openSpeciesDetails(s){
   const {health,ageFraction,minSatiety,satietyChoices,newbornSatiety}=startingLifeform;
   const startingCount=sim.history.range(0,0,1)[0]?.[s+1];
   const maxStartingAge=Math.floor(spec.life*ageFraction)-1, maxStartingCooldown=spec.breed-1;
+  const cooldownBasis=spec.breedingIntervalDays===undefined
+    ?baseBreedCooldown+' base ticks + '+spec.breedDelay+' for size'
+    :'Model interval '+number.format(spec.breedingIntervalDays)+' days';
 
   const foodWeb=[
     ['Diet',speciesDiet(spec)],
@@ -102,7 +105,7 @@ function openSpeciesDetails(s){
   $('speciesPortrait').innerHTML=animalArt(spec.id,spec.color);
   $('speciesDetails').innerHTML=
     speciesStats('Life cycle',[
-      ['Breeding cooldown',formatTickDuration(spec.breed)+'<br>'+baseBreedCooldown+' base ticks + '+spec.breedDelay+' for size'],
+      ['Breeding cooldown',formatTickDuration(spec.breed)+'<br>'+cooldownBasis],
       ['Ready to breed from',formatTickDuration(breedingAge)+' old<br>'+breedingHealth+' health, '+threshold.format(foodThreshold)+' satiety'],
       ['Birth cost per parent',breedingCost+' satiety'],
       ['Newborn satiety',newbornSatiety+' points'],
