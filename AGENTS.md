@@ -3,7 +3,7 @@
 ## Build and compatibility
 
 - Edit application sources in `dist/`. Run `npm run build` and commit the regenerated root `index.html`.
-- For every change to a simulation rule or framework definition, update the internal specification in this file and the human-facing rules in `README.md` in the same change.
+- For every change to a simulation rule or framework definition, update the internal specification in this file and the human-facing rules in `simulation-rules.md` in the same change. Update `species.md` when the roster, diets, or species traits change. Keep the documentation links in `README.md`.
 - Run `npm test`. For UI changes, serve the repository root and check desktop and mobile layouts.
 - Keep stored species indices and checkpoint fields backward compatible. Version 4 stores occupied flora tiles as 32-bit words. Older checkpoints reconstruct their original dot-based map and migrate zero-valued patches to bare tiles. Cap loaded breeding cooldowns at each species’ current total.
 - Open the latest usable checkpoint for the world seed. Limit startup replay to gaps of at most 96 ticks and 1.5 seconds of replay work. If the checkpoint is unreadable or missing and recovery falls short, keep the previous save until the user chooses to save the temporary recovery or generate a new world.
