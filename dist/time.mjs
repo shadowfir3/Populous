@@ -3,6 +3,14 @@ const ticksPerMonth=30/daysPerTick;
 const monthsPerYear=12;
 const ticksPerYear=ticksPerMonth*monthsPerYear;
 const number=new Intl.NumberFormat();
+const compactYears=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:0});
+
+export function formatClockAge(tick){
+  const years=Math.floor(tick/ticksPerYear);
+  const yearText=years<10000?String(years).padStart(4,'0'):compactYears.format(years).padStart(4,' ');
+  const days=String(tick%ticksPerYear*daysPerTick).padStart(3,'0');
+  return yearText+'y '+days+'d';
+}
 
 export function formatWorldAge(tick){
   const years=Math.floor(tick/ticksPerYear);

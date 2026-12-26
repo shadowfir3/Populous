@@ -7,7 +7,7 @@ import {
 import {icon,animalArt} from './art.mjs';
 import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 import {readCheckpoint,replayRecentTicks,validTick,waitFrame} from './restore.mjs';
-import {daysPerTick,formatTickAge,formatTickDuration,formatWorldAge,playbackDelay,playbackSpeeds} from './time.mjs';
+import {daysPerTick,formatClockAge,formatTickAge,formatTickDuration,formatWorldAge,playbackDelay,playbackSpeeds} from './time.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
 const threshold=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
@@ -123,7 +123,6 @@ function initializeUI(){
   const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   $('installApp').hidden=installed||!document.querySelector('link[rel=manifest]');
   $('installLink').value=document.querySelector('link[rel=canonical]')?.href??location.href;
-  $('tick').title='1 tick = '+daysPerTick+' simulated days';
   for(const speed of playbackSpeeds){
     const b=document.createElement('button');
     b.dataset.speed=speed;b.textContent=speed==='max'?'Max':speed+'×';
@@ -183,7 +182,10 @@ function renderGraph(){
 }
 function refresh(){
   if(!sim)return;
-  $('tick').textContent=formatTickAge(sim.tick);$('total').textContent=number.format(sim.animals.length);
+  $('tickCount').textContent='Tick '+number.format(sim.tick);
+  $('clockAge').textContent=formatClockAge(sim.tick);
+  $('tick').title=formatTickAge(sim.tick)+' · 1 tick = '+daysPerTick+' simulated days';
+  $('total').textContent=number.format(sim.animals.length);
   const extinct=sim.animals.length===0,paused=settings.paused||extinct;
   $('pause').innerHTML=icon(paused?'play':'pause')+(paused?'Resume':'Pause');$('pause').disabled=extinct;
   $('live').classList.toggle('idle',paused);$('live').lastElementChild.textContent=extinct?'Extinct':paused?'Paused':'Running';

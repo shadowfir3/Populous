@@ -21,7 +21,7 @@ test('water stays below one fifth across seeds and the grid contains all seven b
   }
 });
 test('initial flora forms biome-weighted patches away from rocky ridges',()=>{
-  const ceilings=[10.2,47.1,51,27.9,11.4,54,48];
+  const baselineCeilings=[10.2,47.1,51,27.9,11.4,54,48];
   const ranges=[[0,.05],[.16,.45],[.30,.80],[.04,.20],[.001,.05],[.30,.80],[.45,.85]];
   const min=BIOMES.map(()=>Infinity),max=BIOMES.map(()=>0);
   const fertile=BIOMES.map(()=>0);
@@ -43,12 +43,12 @@ test('initial flora forms biome-weighted patches away from rocky ridges',()=>{
     min[biome]=Math.min(min[biome],capacity);
     max[biome]=Math.max(max[biome],capacity);
   }
-  for(const [biome,ceiling] of ceilings.entries()){
+  for(const [biome,ceiling] of baselineCeilings.entries()){
     const density=fertile[biome]/world.counts[biome];
     const [lower,upper]=ranges[biome];
     assert.ok(density>lower&&density<upper,BIOMES[biome].name);
-    assert.ok(min[biome]>=Math.round(ceiling*.87),BIOMES[biome].name);
-    assert.ok(max[biome]<=Math.round(ceiling),BIOMES[biome].name);
+    assert.ok(min[biome]>=Math.floor(Math.round(ceiling*.87)/2),BIOMES[biome].name);
+    assert.ok(max[biome]<=Math.floor(Math.round(ceiling)/2),BIOMES[biome].name);
   }
   assert.ok(rockyTiles>0);
   assert.ok(greenGrassNeighbors/grassNeighbors>.85);
@@ -141,6 +141,17 @@ test('checkpoints retain newly established flora after it reaches capacity',()=>
   const resumed=new Simulation(map,saved);
   assert.equal(resumed.fertility(p),map.capacity[p]);
   assert.equal(resumed.fertility(bare),0);
+});
+test('food saved above a lowered fertility cap takes the new cap on load',()=>{
+  const previous=empty({...world,capacity:world.capacity.map(capacity=>capacity*2)});
+  previous.tick=500;
+  const amount=world.capacity[land]+1;
+  previous.patches.set(land,[amount,previous.tick]);
+  const saved=previous.save();
+  assert.deepEqual(saved.patches,[[land,[amount,500]]]);
+  const resumed=new Simulation(world,saved);
+  assert.equal(resumed.fertility(land),world.capacity[land]);
+  assert.equal(resumed.save().patches.length,0);
 });
 test('both habitats have eight groups with a shared human apex and an eight-level food chain',()=>{
   for(const habitat of ['land','water']){

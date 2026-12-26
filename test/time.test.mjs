@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatTickAge,formatTickDuration,formatWorldAge,playbackDelay,playbackSpeeds} from '../dist/time.mjs';
+import {formatClockAge,formatTickAge,formatTickDuration,formatWorldAge,playbackDelay,playbackSpeeds} from '../dist/time.mjs';
+
+test('the clock pads the year and day fields through year rollovers',()=>{
+  assert.equal(formatClockAge(0),'0000y 000d');
+  assert.equal(formatClockAge(23),'0000y 345d');
+  assert.equal(formatClockAge(24),'0001y 000d');
+  assert.equal(formatClockAge(27),'0001y 045d');
+  assert.equal(formatClockAge(24000),'1000y 000d');
+  assert.equal(formatClockAge(240000),' 10Ky 000d');
+  assert.equal(formatClockAge(Number.MAX_SAFE_INTEGER).length,10);
+});
 
 test('world age rolls over from days to months and years with exact tick counts',()=>{
   assert.equal(formatTickAge(0),'Tick 0 · 0 d');

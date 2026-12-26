@@ -7,7 +7,7 @@ Watch an ecosystem evolve on a living map. Fifteen groups, from plankton and rab
 - **World atlas** shows the biomes and lifeforms. Click or tap a tile or a nearby lifeform marker to keep the tile’s temperature, food, and its occupants’ health and satiety in view. Click outside the map or press Escape to dismiss the details. Toggle the green **Plants & algae** layer in **Layers**.
 - **Species census** shows each group’s population and diet. Tap a name for its starting values, breeding cooldown, diet, predators, and survival stats. Use the switch beside the population to show or hide that group on the atlas.
 - **Population graph** labels each population curve and marks extinctions with dashed lines and skull-and-crossbones. Tap a name in the legend for species details or its colored dot to toggle the curve. A tick marked **≈** comes from older, less detailed history.
-- **Time controls** show world age beside the tick count. Each tick represents 15 simulated days on a calendar with 30-day months and 12-month years. The model’s 1,740-tick human lifespan reads as 72 years and 6 months. Play at **1×**, **4×**, **8×**, **16×**, or **Max**. Playback speed controls how quickly those ticks pass on your device. **New world** replaces the current map and population history after confirmation.
+- **Time controls** show world age beside the tick count in a fixed-width format such as **0001y 045d**. Each tick represents 15 simulated days on a 360-day calendar. The model’s 1,740-tick human lifespan reads as 72 years and 6 months. Play at **1×**, **4×**, **8×**, **16×**, or **Max**. Playback speed controls how quickly those ticks pass on your device. **New world** replaces the current map and population history after confirmation.
 
 The browser or installed app saves your world on the device.
 
@@ -28,21 +28,21 @@ Feeding happens after movement. A hungry grazer eats plants on land or algae in 
 
 ## Flora growth and spread
 
-Flora means plants on land and algae in water. After drawing the biome map, the simulation uses the world seed to place clusters of flora. Patches are densest in grassland, jungle, and water, and desert patches are rare. Rocky mountain ridges start bare. Each covered tile starts with one food unit and grows at its biome’s rate, up to a local cap adjusted for moisture. The caps before the moisture adjustment are 51 for grassland, 54 for jungle, and 48 for water.
+Flora means plants on land and algae in water. After drawing the biome map, the simulation uses the world seed to place clusters of flora. Patches are densest in grassland, jungle, and water, and desert patches are rare. Rocky mountain ridges start bare. Each covered tile starts with one food unit and grows at its biome’s rate. Local food caps are half the original moisture-adjusted caps, rounded down to whole units.
 
 A tile with zero food, whether it started bare or was grazed clean, can turn green again through spread. At the start of each 16-tick cycle, the simulation draws one of the eight neighboring directions from the world seed and cycle number. It uses that direction until the next cycle. An empty tile can receive flora if its neighbor in that direction has food and both tiles are on land or both are in water. Rocky ridges and map edges block new growth from spread. Lifeforms can occupy either tile.
 
 At the end of each tick, the simulation checks every fourth column on every fourth row. It shifts one column each tick and advances the row offset after every four ticks, so it checks every tile once in 16 ticks. If a checked tile has a suitable neighbor, the empty tile’s biome determines the chance of spread. Success adds one food unit to the empty tile. The neighbor keeps its food.
 
-| Biome | Spread chance per eligible check | Ticks per food unit |
-|---|---:|---:|
-| Polar ice | 4% | 30 |
-| Boreal forest | 65% | 6.25 |
-| Grassland | 100% | 3.75 |
-| Steppe | 32% | 11.25 |
-| Desert | 8% | 22.5 |
-| Jungle | 100% | 2.5 |
-| Water | 100% | 5 |
+| Biome | Food cap before moisture | Spread chance per eligible check | Ticks per food unit |
+|---|---:|---:|---:|
+| Polar ice | 5 | 4% | 30 |
+| Boreal forest | 23 | 65% | 6.25 |
+| Grassland | 25 | 100% | 3.75 |
+| Steppe | 14 | 32% | 11.25 |
+| Desert | 5 | 8% | 22.5 |
+| Jungle | 27 | 100% | 2.5 |
+| Water | 24 | 100% | 5 |
 
 Growth adds whole food units on simulation ticks. The starting share of green tiles varies with the seed and terrain.
 

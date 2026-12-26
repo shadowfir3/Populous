@@ -79,7 +79,8 @@ export function generateWorld(seed) {
       const kind=e<level?WATER_BIOME:c<.13?0:c<.32?1:c<.53?2:c<.69?(wet>.58?2:3):c<.88?(wet>.53?5:4):(wet<.33?4:5);
       terrain[p]=kind; counts[kind]++;
       temperature[p]=Math.round(-19+53*c-9*(e/4095-.45));
-      capacity[p]=Math.round(baseFertility[kind]*(.87+.13*wet));
+      const baselineCap=Math.round(baseFertility[kind]*(.87+.13*wet));
+      capacity[p]=Math.floor(baselineCap/2);
       const grain=(random.next()-.5)*12;
       const slope=relief[p]-relief[Math.max(0,p-(x>0?1:0)-(y>0?SIZE:0))];
       const ridge=relief[p]-e/4095*138;
