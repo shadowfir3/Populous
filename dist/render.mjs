@@ -4,6 +4,10 @@ import {formatWorldAge} from './time.mjs';
 const tau=Math.PI*2;
 const fertilityFrames=new WeakMap();
 const fertilityOpacity=Uint8Array.from({length:256},(_,amount)=>amount===0?0:Math.min(128,49+amount*1.3));
+export const highlightColors=[
+  '#b8ff65','#ff3248','#65dcff','#ffe14d','#f69bff','#ff9e43','#12e6a1','#b398ff',
+  '#ff8cb0','#9ab7ff','#f9fff0','#f97b62','#13e1d3','#daaefe','#ffd6ab'
+];
 export function drawTerrain(canvas,world){
   const g=canvas.getContext('2d',{alpha:false});
   g.putImageData(new ImageData(world.rgba,SIZE,SIZE),0,0);
@@ -93,12 +97,20 @@ export function drawAnimals(canvas,sim,settings){
   const g=canvas.getContext('2d');g.clearRect(0,0,SIZE,SIZE);
   if(!settings.life)return;
   for(let s=0;s<SPECIES.length;s++){
-    if(!settings.visible[s])continue;
+    if(!settings.visible[s]||settings.highlights?.[s]!=null)continue;
     const color=SPECIES[s].color;
     g.fillStyle='#35403099';
     for(const a of sim.cells[s].values())g.fillRect(a.pos%SIZE-1,Math.floor(a.pos/SIZE)-1,3.8,3.8);
     g.fillStyle=color;
     for(const a of sim.cells[s].values())g.fillRect(a.pos%SIZE-.6,Math.floor(a.pos/SIZE)-.7,2.9,2.9);
+  }
+  for(let s=0;s<SPECIES.length;s++){
+    const color=highlightColors[settings.highlights?.[s]];
+    if(!settings.visible[s]||!color)continue;
+    g.fillStyle='#192624';
+    for(const a of sim.cells[s].values())g.fillRect(a.pos%SIZE-4,Math.floor(a.pos/SIZE)-4,9,9);
+    g.fillStyle=color;
+    for(const a of sim.cells[s].values())g.fillRect(a.pos%SIZE-2.5,Math.floor(a.pos/SIZE)-2.5,6,6);
   }
 }
 export function sparkline(canvas,history,now){

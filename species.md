@@ -8,7 +8,7 @@ Levels describe who eats whom. The order in the **Diet** column determines which
 
 - **Base population** is the starting headcount before the world seed varies it by up to about 9%. The census profile shows the actual tick-zero count when it is available.
 - **Speed** is the base movement rate in tiles per tick. **Satiety used** is the number of points the lifeform spends each tick.
-- **Lifespan** is the maximum age. **Breeding cooldown** comes from a reference breeding interval where available, or from the 20-tick base plus a size allowance. **Starvation grace** is the number of ticks at zero satiety before health starts to drop.
+- **Lifespan** is the maximum age in the simulation. One simulation year is 24 ticks. **Breeding cooldown** comes from a reference breeding interval where available, or from the 20-tick base plus a size allowance. **Starvation grace** is the number of ticks at zero satiety before health starts to drop.
 - **Starting individuals** have 100 health and 55–99 satiety. The seed assigns an age below 35% of the species’ lifespan and a cooldown from zero to one tick below its full value. Newborns start at age zero with 100 health, 65 satiety, and the full cooldown.
 
 ## Land species
@@ -17,23 +17,23 @@ Deer, rabbits, and buffalo graze on plants. Deer have the largest base land popu
 
 | Species | Level | Diet | Hunted by |
 |---|---:|---|---|
-| Deer | 2 | Plants | Wild dogs, lions, foxes |
-| Rabbits | 2 | Plants | Wild dogs, hyenas, foxes |
+| Deer | 2 | Plants | Wild dogs, lions, foxes, humans |
+| Rabbits | 2 | Plants | Wild dogs, hyenas, foxes, humans |
 | Buffalo | 2 | Plants | Hyenas, lions, humans |
 | Wild dogs | 3 | Deer, rabbits | None |
 | Hyenas | 3 | Rabbits, buffalo | None |
 | Lions | 3 | Deer, buffalo | Humans |
 | Foxes | 3 | Rabbits, deer | None |
 
-| Species | Base population | Speed (tiles/tick) | Satiety used (points/tick) | Lifespan (ticks) | Breeding cooldown (ticks) | Starvation grace (ticks) |
+| Species | Base population | Speed (tiles/tick) | Satiety used (points/tick) | Lifespan (years / ticks) | Breeding cooldown (ticks) | Starvation grace (ticks) |
 |---|---:|---:|---:|---:|---:|---:|
-| Deer | 450 | 0.82 | 0.51 | 800 | 44 | 0 |
-| Rabbits | 405 | 0.75 | 0.47 | 790 | 25 | 0 |
-| Buffalo | 350 | 0.66 | 0.46 | 910 | 68 | 0 |
-| Wild dogs | 63 | 1.56 | 0.19 | 1,190 | 24 | 2 |
-| Hyenas | 58 | 1.47 | 0.18 | 1,260 | 30 | 2 |
-| Lions | 51 | 1.55 | 0.16 | 1,400 | 43 | 2 |
-| Foxes | 35 | 1.38 | 0.12 | 1,200 | 24 | 2 |
+| Deer | 450 | 0.82 | 0.51 | 15 / 360 | 44 | 0 |
+| Rabbits | 405 | 0.75 | 0.47 | 10 / 240 | 25 | 0 |
+| Buffalo | 350 | 0.66 | 0.46 | 23 / 552 | 68 | 0 |
+| Wild dogs | 63 | 1.56 | 0.19 | 12 / 288 | 24 | 2 |
+| Hyenas | 58 | 1.47 | 0.18 | 20 / 480 | 30 | 2 |
+| Lions | 51 | 1.55 | 0.16 | 16 / 384 | 43 | 2 |
+| Foxes | 35 | 1.38 | 0.12 | 10 / 240 | 24 | 2 |
 
 ## Water species
 
@@ -42,30 +42,68 @@ Plankton and shrimp eat algae. Small and medium fish hunt both grazers, and medi
 | Species | Level | Diet | Hunted by |
 |---|---:|---|---|
 | Plankton | 2 | Algae | Small fish, medium fish |
-| Shrimp | 2 | Algae | Small fish, medium fish |
-| Small fish | 3 | Plankton, shrimp | Medium fish, squid |
-| Medium fish | 4 | Small fish, shrimp, plankton | Squid, large fish |
-| Squid | 5 | Small fish, medium fish | Large fish, sharks |
+| Shrimp | 2 | Algae | Small fish, medium fish, humans |
+| Small fish | 3 | Plankton, shrimp | Medium fish, squid, humans |
+| Medium fish | 4 | Small fish, shrimp, plankton | Squid, large fish, humans |
+| Squid | 5 | Small fish, medium fish | Large fish, sharks, humans |
 | Large fish | 6 | Medium fish, squid | Sharks, humans |
 | Sharks | 7 | Large fish, squid | Humans |
 
-| Species | Base population | Speed (tiles/tick) | Satiety used (points/tick) | Lifespan (ticks) | Breeding cooldown (ticks) | Starvation grace (ticks) |
+| Species | Base population | Speed (tiles/tick) | Satiety used (points/tick) | Lifespan (years / ticks) | Breeding cooldown (ticks) | Starvation grace (ticks) |
 |---|---:|---:|---:|---:|---:|---:|
-| Plankton | 445 | 0.58 | 0.74 | 580 | 20 | 0 |
-| Shrimp | 405 | 0.78 | 0.67 | 645 | 22 | 0 |
-| Small fish | 120 | 1.24 | 0.15 | 990 | 24 | 2 |
-| Medium fish | 107 | 1.34 | 0.115 | 920 | 24 | 4 |
-| Squid | 42 | 1.65 | 0.085 | 1,200 | 24 | 6 |
-| Large fish | 30 | 1.87 | 0.075 | 1,490 | 24 | 8 |
-| Sharks | 16 | 1.82 | 0.045 | 1,510 | 49 | 10 |
+| Plankton | 445 | 0.58 | 0.74 | 2 / 48 | 20 | 0 |
+| Shrimp | 405 | 0.78 | 0.67 | 7 / 168 | 22 | 0 |
+| Small fish | 120 | 1.24 | 0.15 | 3.5 / 84 | 24 | 2 |
+| Medium fish | 107 | 1.34 | 0.115 | 20 / 480 | 24 | 4 |
+| Squid | 42 | 1.65 | 0.085 | 2 / 48 | 24 | 6 |
+| Large fish | 30 | 1.87 | 0.075 | 39 / 936 | 24 | 8 |
+| Sharks | 16 | 1.82 | 0.045 | 20 / 480 | 49 | 10 |
 
 ## Humans
 
-Humans can move and hunt on land and in water. They occupy trophic level 8 with no predators. Their feeding priority is lions, sharks, buffalo, then large fish. When severely hungry, humans can search up to 512 tiles for prey. Their maximum age of 1,740 ticks corresponds to 72 years and 6 months on the simulation clock.
+Humans can move and hunt on land and in water. They occupy trophic level 8 with no predators. Hungry humans pursue the closest prey they can approach and can search up to 512 tiles when severely hungry. They eat at most one animal on their tile per tick, with feeding priority and satiety gain given by the table. Satiety is capped at 100.
 
-| Base population | Speed (tiles/tick) | Satiety used (points/tick) | Lifespan (ticks) | Breeding cooldown (ticks) | Starvation grace (ticks) |
+| Base population | Speed (tiles/tick) | Satiety used (points/tick) | Lifespan (years / ticks) | Breeding cooldown (ticks) | Starvation grace (ticks) |
 |---:|---:|---:|---:|---:|---:|
-| 28 | 1.55 | 0.037 | 1,740 | 43 | 12 |
+| 28 | 1.55 | 0.037 | 72.5 / 1,740 | 43 | 12 |
+
+| Prey in feeding order | Satiety gained |
+|---|---:|
+| Lions, sharks | 100 |
+| Buffalo | 85 |
+| Large fish | 65 |
+| Deer | 55 |
+| Squid | 30 |
+| Medium fish | 20 |
+| Rabbits | 18 |
+| Small fish | 8 |
+| Shrimp | 6 |
+
+## Lifespan sources
+
+The age at which a lifeform dies is a model cap. Individuals can die earlier from predation or poor health. The land caps use representative wild lifespans or practical estimates for each group. Captive longevity records help put those estimates in context.
+
+| Group | Representative species | Basis for the cap |
+|---|---|---|
+| Deer | White-tailed deer (*Odocoileus virginianus*) | 15-year model cap for wild deer. AnAge reports 23 years in captivity. |
+| Rabbits | European rabbit (*Oryctolagus cuniculus*) | User-set 10-year ceiling. AnAge reports 13 years in captivity. |
+| Buffalo | African buffalo (*Syncerus caffer*) | 23-year wild-life model estimate. AnAge reports 32.8 years in captivity. |
+| Wild dogs | African wild dog (*Lycaon pictus*) | Upper end of the field guide’s 10–12-year lifespan. |
+| Hyenas | Spotted hyena (*Crocuta crocuta*) | Rounded from about 20.5 years between birth and last sighting for a wild individual in the Mara Hyena Project data. |
+| Lions | Lion (*Panthera leo*) | 16-year model cap allows for older adults beyond the commonly cited 10–14 years in the wild. |
+| Foxes | Red fox (*Vulpes vulpes*) | 10-year model cap for an unusually old wild fox. AnAge reports 21.3 years in captivity. |
+| Plankton | Antarctic copepod (*Calanoides acutus*) | Two-year model cap informed by seasonal copepod life-cycle studies. |
+| Shrimp | Antarctic krill (*Euphausia superba*) | Seven-year model cap based on reported lifespans above six years. |
+| Small fish | Antarctic lanternfish (*Electrona antarctica*) | FishBase wild maximum age, reference 94119. |
+| Medium fish | Antarctic silverfish (*Pleuragramma antarctica*) | FishBase wild maximum age, reference 5216. |
+| Squid | Glacial squid (*Psychroteuthis glacialis*) | Two-year model proxy for a short-lived squid cohort. SeaLifeBase has no maximum age for this species. |
+| Large fish | Antarctic toothfish (*Dissostichus mawsoni*) | FishBase wild maximum age, reference 88081. |
+| Sharks | Blue shark (*Prionace glauca*) | FishBase wild maximum age, reference 27347. |
+| Humans | Human (*Homo sapiens*) | Existing 72.5-year model cap, close to global life expectancy. AnAge lists a verified record of 122.5 years. |
+
+Mammal and human references. [AnAge data snapshot](https://github.com/trwilcoxson/animal-longevity-analysis/blob/4beecc5510b822154996126fafd1fd31509bfbf1/data/anage_data.txt) · [African wild dog field guide](https://github.com/zooniverse-glacier/snapshot-wisconsin/blob/0fabcbd67951329c07f17f029db893f8784c163a/app/lib/field-guide-content/wild_dog.coffee) · [Mara Hyena Project cohort data](https://github.com/laubach/hyena_toxo_boldness/blob/995ab23498397c72eea414549f8a59ca532d1ed9/data/02_toxo_detrmnt_data.RData) · [Lion overview](https://en.wikipedia.org/wiki/Lion) · [Fox overview](https://en.wikipedia.org/wiki/Fox) · [World Bank life expectancy](https://data.worldbank.org/indicator/SP.DYN.LE00.IN)
+
+Aquatic references. [Antarctic copepod life cycles](https://doi.org/10.1016/1054-3139(95)80068-9) · [Krill life cycle](https://en.wikipedia.org/wiki/Krill#Life_cycle) · [FishBase release](https://github.com/ropensci/rfishbase/releases/tag/fb-21.06) · [SeaLifeBase release](https://github.com/ropensci/rfishbase/releases/tag/slb-21.08)
 
 ## Breeding interval sources
 

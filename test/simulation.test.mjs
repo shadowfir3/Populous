@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BIOMES,CELLS,generateWorld,SIZE,WATER_BIOME} from '../dist/world.mjs';
-import {Simulation,History,SPECIES} from '../dist/simulation.mjs';
+import {Simulation,History,SPECIES,breedingAge,predatorsBySpecies} from '../dist/simulation.mjs';
+import {ticksPerYear} from '../dist/time.mjs';
 
 const world=generateWorld(532179);
 function empty(map=world){
@@ -13,6 +14,55 @@ const land=world.terrain.findIndex((b,i)=>b===2&&world.initialFlora[i]&&i>SIZE*2
 const water=world.terrain.findIndex((b,i)=>b===WATER_BIOME&&world.initialFlora[i]);
 const species=id=>SPECIES.findIndex(s=>s.id===id);
 const ready=(id,s,p,age=20)=>[id,s,p,age,100,85,0];
+
+test('lifespan limits use the simulation calendar and apply to loaded individuals',()=>{
+  const rabbit=species('oribi'), dog=species('wildDog'), plankton=species('copepod');
+  assert.equal(SPECIES[rabbit].life,10*ticksPerYear);
+  assert.equal(SPECIES[dog].life,12*ticksPerYear);
+  assert.equal(SPECIES[plankton].life,2*ticksPerYear);
+  for(const spec of SPECIES)assert.ok(spec.life>Math.max(breedingAge,spec.breed),spec.name);
+  const original=empty();
+  original.spawn(rabbit,land);
+  original.spawn(rabbit,land+1);
+  original.animals[0].age=500;
+  original.animals[1].age=SPECIES[rabbit].life-2;
+  const restored=new Simulation(world,original.save());
+  restored.travel=()=>{};
+  restored.step();
+  assert.deepEqual(restored.animals.map(a=>a.age),[SPECIES[rabbit].life-1]);
+  restored.step();
+  assert.equal(restored.counts[rabbit],0);
+});
+
+test('hungry humans pursue lower-tier prey and gain species-specific satiety',()=>{
+  const human=species('human');
+  for(const [id,p,satiety] of [['oribi',land,18],['lanternfish',water,8],['silverfish',water,20],['krill',water,6]]){
+    const sim=empty(), prey=species(id), pos=land===p?p+1:p;
+    sim.spawn(human,land===p?p:p-1);
+    sim.spawn(prey,pos);
+    const [hunter,meal]=sim.animals;
+    hunter.saturation=10;
+    assert.ok(predatorsBySpecies[prey].includes(human));
+    sim.feed(hunter);
+    assert.equal(hunter.saturation,10);
+    sim.travel(hunter);
+    assert.equal(hunter.pos,meal.pos);
+    sim.feed(hunter);
+    assert.equal(hunter.saturation,10+satiety);
+    assert.equal(sim.counts[prey],0);
+  }
+});
+
+test('humans eat only one prey per tick and favor larger meals on a shared tile',()=>{
+  const sim=empty(), human=species('human'), rabbit=species('oribi'), lion=species('lion');
+  for(const s of [human,rabbit,lion])sim.spawn(s,land);
+  const hunter=sim.animals[0];
+  hunter.saturation=25;
+  sim.feed(hunter);
+  assert.equal(hunter.saturation,100);
+  assert.equal(sim.counts[lion],0);
+  assert.equal(sim.counts[rabbit],1);
+});
 
 test('water stays below one fifth across seeds and the grid contains all seven biomes',()=>{
   for(const w of [world,generateWorld(721321),generateWorld(113),generateWorld(0)]){

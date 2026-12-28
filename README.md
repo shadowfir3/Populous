@@ -10,7 +10,7 @@ Watch an ecosystem evolve on a living map. Fifteen groups, from plankton and rab
 ## Play
 
 - **World atlas** shows the biomes and lifeforms. Click or tap a tile or a nearby lifeform marker to keep the tile’s temperature, food, and its occupants’ health and satiety in view. Click outside the map or press Escape to dismiss the details. Toggle the green **Plants & algae** layer in **Layers**.
-- **Species census** shows each group’s population. Tap a name to open its profile. Use the switch beside the population to show or hide that group on the atlas.
+- **Species census** shows each group’s population. Tap its icon to highlight its markers on the atlas or tap it again to restore the usual color. The first three highlights are light green, red, and light blue. Tap a name to open its profile, and use the switch beside the population to show or hide the group.
 - **Population graph** shows population history and extinctions. Tap a name in the legend to open its profile or its colored dot to toggle the curve.
 - **Time controls** show the current tick and elapsed years and days. Play at **1×**, **4×**, **8×**, **16×**, or **Max**. **New world** replaces the current map and population history after confirmation.
 

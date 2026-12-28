@@ -5,7 +5,7 @@ import {
   longRangeHunger,longRangeMultiplier,roamingLegLength
 } from './simulation.mjs';
 import {icon,animalArt} from './art.mjs';
-import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
+import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline,highlightColors} from './render.mjs';
 import {readCheckpoint,replayRecentTicks,validTick,waitFrame} from './restore.mjs';
 import {largeCheckpointBytes,readLargeCheckpoint,writeLargeCheckpoint} from './checkpoints.mjs';
 import {daysPerTick,formatClockAge,formatTickAge,formatTickDuration,formatWorldAge,playbackDelay,playbackSpeeds} from './time.mjs';
@@ -14,7 +14,11 @@ const number=new Intl.NumberFormat();
 const threshold=new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const saveVersion=4;
 const metaKey='populous.session.v'+saveVersion,snapshotKey='populous.checkpoint.v'+saveVersion;
-const defaults=()=>({paused:false,speed:1,life:true,terrain:true,fertility:true,labels:true,visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),view:'atlas',scale:1,fit:true});
+const defaults=()=>({
+  paused:false,speed:1,life:true,terrain:true,fertility:true,labels:true,
+  visible:SPECIES.map(()=>true),series:SPECIES.map(()=>true),highlights:SPECIES.map(()=>null),
+  view:'atlas',scale:1,fit:true
+});
 const mapLayerControls=[['terrainCheck','terrain'],['fertilityCheck','fertility'],['lifeCheck','life'],['labelCheck','labels']];
 let world,sim,settings=defaults(),timer=null,graphEnd=null,checkpointJob=null,building=false;
 let graphWidth=0;
@@ -106,8 +110,11 @@ function openSpeciesDetails(s){
     ?baseBreedCooldown+' base ticks + '+spec.breedDelay+' for size'
     :'Model interval '+number.format(spec.breedingIntervalDays)+' days';
 
+  const diet=spec.preySatiety
+    ?spec.prey.map((index,i)=>SPECIES[index].name+' ('+spec.preySatiety[i]+')').join(', ')
+    :speciesDiet(spec);
   const foodWeb=[
-    ['Diet',speciesDiet(spec)],
+    [spec.preySatiety?'Diet (satiety points per prey)':'Diet',diet],
     ['Hunted by',speciesNames(predators)||'None'],
     ['Seeks food below',threshold.format(foodThreshold)+' satiety']
   ];
@@ -171,12 +178,14 @@ function initializeUI(){
     for(const [s,spec] of SPECIES.entries()){
       if(spec.habitat!==habitat)continue;
       const row=document.createElement('div');row.className='speciesrow';
-      row.innerHTML='<button class="speciesopen" aria-haspopup="dialog" aria-label="'+spec.name+'" aria-describedby="diet'+s+'">'+
-        '<span class="specimenbox" aria-hidden="true">'+animalArt(spec.id,spec.color)+'</span>'+
+      row.innerHTML='<button class="specieshighlight specimenbox" data-highlight="'+s+'" aria-label="Highlight '+spec.name.toLowerCase()+' on the map" title="Toggle map highlight" aria-pressed="false">'+
+        '<span aria-hidden="true">'+animalArt(spec.id,spec.color)+'</span></button>'+
+        '<button class="speciesopen" aria-haspopup="dialog" aria-label="'+spec.name+'" aria-describedby="diet'+s+'">'+
         '<span class="speciesinfo"><span class="spname">'+spec.name+'</span><span class="diet" id="diet'+s+'">Level '+spec.level+' · Eats '+speciesDiet(spec).toLowerCase()+'</span></span></button>'+
         '<span class="amount" id="count'+s+'">0</span>'+
         '<button class="speciesvisibility" data-species="'+s+'" aria-label="Show '+spec.name.toLowerCase()+' on the map" title="Toggle map visibility" aria-pressed="true"><span class="toggle"></span></button>';
-      row.firstElementChild.onclick=()=>openSpeciesDetails(s);
+      row.querySelector('.specieshighlight').onclick=()=>toggleHighlight(s);
+      row.querySelector('.speciesopen').onclick=()=>openSpeciesDetails(s);
       row.lastElementChild.onclick=()=>{settings.visible[s]=!settings.visible[s];refresh();saveMeta();};
       $('groups').append(row);
     }
@@ -190,6 +199,21 @@ function initializeUI(){
     entry.lastElementChild.onclick=()=>openSpeciesDetails(s);
     $('graphLegend').append(entry);
   }
+}
+function syncHighlights(){
+  for(const button of $('groups').querySelectorAll('[data-highlight]')){
+    const color=highlightColors[settings.highlights[+button.dataset.highlight]];
+    button.setAttribute('aria-pressed',Boolean(color));
+    if(color)button.style.setProperty('--highlight',color);
+    else button.style.removeProperty('--highlight');
+  }
+}
+function toggleHighlight(species){
+  const slots=settings.highlights;
+  slots[species]=slots[species]===null?highlightColors.findIndex((_,slot)=>!slots.includes(slot)):null;
+  syncHighlights();
+  if(sim&&settings.view==='atlas')drawAnimals($('dots'),sim,settings);
+  saveMeta();
 }
 function setView(view){
   settings.view=view;const graph=view==='graph';
@@ -358,7 +382,7 @@ $('newWorld').onclick=()=>{if(building)return;stopTimer();$('resetDialog').showM
 $('cancelReset').onclick=()=>$('resetDialog').close();
 $('resetDialog').addEventListener('close',schedule);
 $('confirmReset').onclick=()=>{
-  $('resetDialog').close();settings=defaults();void start(newSeed(),null);
+  $('resetDialog').close();settings=defaults();syncHighlights();void start(newSeed(),null);
 };
 $('saveRecovery').onclick=async()=>{
   const recovering=sim;
@@ -455,6 +479,14 @@ function restoreSettings(meta){
       return meta.version>1&&typeof previous==='boolean'?previous:value;
     });
   }
+  const usedSlots=new Set();
+  settings.highlights=fresh.highlights.map((_,i)=>{
+    const slot=stored?.highlights?.[i];
+    if(!Number.isInteger(slot)||!highlightColors[slot]||usedSlots.has(slot))return null;
+    usedSlots.add(slot);
+    return slot;
+  });
+  syncHighlights();
   if(!playbackSpeeds.includes(settings.speed))settings.speed=fresh.speed;
   if(settings.view!=='graph')settings.view=fresh.view;
   if(!Number.isFinite(settings.scale)||settings.scale<=0)settings.scale=fresh.scale;

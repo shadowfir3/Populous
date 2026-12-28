@@ -22,7 +22,7 @@ A lifeform can take steps to the eight neighboring tiles in its habitat, within 
 - **Extended hunting** applies to lions, sharks, and humans below one-sixth satiety. Their search radius grows eightfold. When hungry and without prey they can approach, they roam within their habitat in legs of up to 96 steps. They turn when blocked and resume hunting as soon as they find reachable prey.
 - **Mate seeking** becomes available when a lifeform meets the breeding requirements. It can approach a ready member of the same species within 25 tiles.
 
-Feeding happens on the tile where a hungry lifeform ends its movement. A grazer consumes whole units of plants or algae, each restoring 0.5 satiety points up to 100. A predator eats one listed prey on the same tile and refills to 100. Predation follows each species’ [feeding priority](species.md). There is no feeding cooldown.
+Feeding happens on the tile where a hungry lifeform ends its movement. A grazer consumes whole units of plants or algae, each restoring 0.5 satiety points up to 100. A predator eats at most one listed prey on its tile per tick. Humans can hunt both large and small prey. Each meal adds a fixed number of satiety points based on the prey, up to 100 total. If several prey share the tile, humans take the one that yields the most satiety. Other predators refill to 100 after a meal and use their listed prey order. There is no feeding cooldown. [Species diets](species.md) · [Human meal values](species.md#humans)
 
 ## Breeding and survival
 
@@ -34,7 +34,7 @@ If every neighboring tile is blocked, the pair abandons the birth and starts mig
 
 At zero satiety, predators receive two ticks of starvation grace per trophic level above the grazers’ level 2. Grazers start losing health immediately at zero satiety. After the grace period, a starving lifeform loses three health per tick. Eating resets the starvation count. Satiety above 55 restores one health per tick, up to 100.
 
-A lifeform dies at zero health or when it reaches its species’ maximum lifespan. A group is extinct when its last member dies. The population graph marks extinction with a dashed line and a skull-and-crossbones. A tick marked **≈** is estimated from less detailed history.
+A lifeform dies at zero health or when it reaches its species’ maximum lifespan. Each group’s age limit uses 24 ticks per simulated year. A group is extinct when its last member dies. The population graph marks extinction with a dashed line and a skull-and-crossbones. A tick marked **≈** is estimated from less detailed history. [Species lifespans](species.md#lifespan-sources)
 
 ## Flora growth and spread
 
@@ -59,7 +59,7 @@ Growth adds whole food units on simulation ticks. The starting share of green ti
 
 ## Saved worlds
 
-The browser or installed app keeps checkpoints on the device. Large checkpoints go into IndexedDB as compressed blobs when the browser supports compression. Checkpoints retain all lifeform state, including active migration, population history, and flora. Loading a checkpoint applies the current food caps and caps remaining breeding cooldowns at their species’ current totals.
+The browser or installed app keeps checkpoints on the device. Large checkpoints go into IndexedDB as compressed blobs when the browser supports compression. Checkpoints retain individual ages, active migration, population history, and flora. Loading a checkpoint applies the current food caps and caps remaining breeding cooldowns at their species’ current totals. Individuals at or above their species’ current lifespan can die of old age on the next tick. Map highlight selections are saved with the display settings.
 
 Startup opens the latest usable checkpoint and attempts a short catch-up. A recovery notice shows if the world opened at an earlier tick. If a checkpoint cannot be opened, Populous can open a temporary recovery from the same world seed. Choose **Save this recovery** to replace the previous save.
 

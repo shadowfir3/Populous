@@ -1,38 +1,40 @@
 import {SIZE,CELLS,BIOMES,WATER_BIOME,legacyInitialFlora,rng} from './world.mjs';
-import {daysPerTick} from './time.mjs';
+import {daysPerTick,ticksPerYear} from './time.mjs';
 
-// The first twelve indices are stored in checkpoints from the previous release.
+// Checkpoints store species by index. Keep this order when changing the roster.
 const roster = [
   {id:'gazelle',name:'Deer',singular:'Deer',habitat:'land',color:'#bd813b',
-    speed:.82,breedDelay:24,hunger:.51,life:800,initial:450,prey:[]},
+    speed:.82,breedDelay:24,hunger:.51,lifespanYears:15,initial:450,prey:[]},
   {id:'oribi',name:'Rabbits',singular:'Rabbit',habitat:'land',color:'#966334',
-    speed:.75,breedDelay:5,hunger:.47,life:790,initial:405,prey:[]},
+    speed:.75,breedDelay:5,hunger:.47,lifespanYears:10,initial:405,prey:[]},
   {id:'waterbuck',name:'Buffalo',singular:'Buffalo',habitat:'land',color:'#797749',
-    speed:.66,breedDelay:48,hunger:.46,life:910,initial:350,prey:[]},
+    speed:.66,breedDelay:48,hunger:.46,lifespanYears:23,initial:350,prey:[]},
   {id:'wildDog',name:'Wild dogs',singular:'Wild dog',habitat:'land',color:'#855e86',
-    speed:1.56,breedingIntervalDays:362,hunger:.19,life:1190,initial:63,prey:['gazelle','oribi']},
+    speed:1.56,breedingIntervalDays:362,hunger:.19,lifespanYears:12,initial:63,prey:['gazelle','oribi']},
   {id:'hyena',name:'Hyenas',singular:'Hyena',habitat:'land',color:'#b46572',
-    speed:1.47,breedingIntervalDays:449,hunger:.18,life:1260,initial:58,prey:['oribi','waterbuck']},
+    speed:1.47,breedingIntervalDays:449,hunger:.18,lifespanYears:20,initial:58,prey:['oribi','waterbuck']},
   {id:'lion',name:'Lions',singular:'Lion',habitat:'land',color:'#bc562f',apex:true,
-    speed:1.55,breedingIntervalDays:649,hunger:.16,life:1400,initial:51,prey:['gazelle','waterbuck']},
+    speed:1.55,breedingIntervalDays:649,hunger:.16,lifespanYears:16,initial:51,prey:['gazelle','waterbuck']},
   {id:'copepod',name:'Plankton',singular:'Plankton',habitat:'water',color:'#348a86',
-    speed:.58,breedDelay:0,hunger:.74,life:580,initial:445,prey:[]},
+    speed:.58,breedDelay:0,hunger:.74,lifespanYears:2,initial:445,prey:[]},
   {id:'krill',name:'Shrimp',singular:'Shrimp',habitat:'water',color:'#c26964',
-    speed:.78,breedDelay:2,hunger:.67,life:645,initial:405,prey:[]},
+    speed:.78,breedDelay:2,hunger:.67,lifespanYears:7,initial:405,prey:[]},
   {id:'lanternfish',name:'Small fish',singular:'Small fish',habitat:'water',color:'#426b9a',
-    speed:1.24,breedDelay:4,hunger:.15,life:990,initial:120,prey:['copepod','krill']},
+    speed:1.24,breedDelay:4,hunger:.15,lifespanYears:3.5,initial:120,prey:['copepod','krill']},
   {id:'silverfish',name:'Medium fish',singular:'Medium fish',habitat:'water',color:'#5486a3',
-    speed:1.34,breedingIntervalDays:365,hunger:.115,life:920,initial:107,prey:['lanternfish','krill','copepod']},
+    speed:1.34,breedingIntervalDays:365,hunger:.115,lifespanYears:20,initial:107,prey:['lanternfish','krill','copepod']},
   {id:'squid',name:'Squid',singular:'Squid',habitat:'water',color:'#62589c',
-    speed:1.65,breedingIntervalDays:365,hunger:.085,life:1200,initial:42,prey:['lanternfish','silverfish']},
+    speed:1.65,breedingIntervalDays:365,hunger:.085,lifespanYears:2,initial:42,prey:['lanternfish','silverfish']},
   {id:'toothfish',name:'Large fish',singular:'Large fish',habitat:'water',color:'#3c656a',
-    speed:1.87,breedingIntervalDays:365,hunger:.075,life:1490,initial:30,prey:['silverfish','squid']},
+    speed:1.87,breedingIntervalDays:365,hunger:.075,lifespanYears:39,initial:30,prey:['silverfish','squid']},
   {id:'fox',name:'Foxes',singular:'Fox',habitat:'land',color:'#b97458',
-    speed:1.38,breedingIntervalDays:365,hunger:.12,life:1200,initial:35,prey:['oribi','gazelle']},
+    speed:1.38,breedingIntervalDays:365,hunger:.12,lifespanYears:10,initial:35,prey:['oribi','gazelle']},
   {id:'shark',name:'Sharks',singular:'Shark',habitat:'water',color:'#3c5371',apex:true,
-    speed:1.82,breedingIntervalDays:730,hunger:.045,life:1510,initial:16,prey:['toothfish','squid']},
+    speed:1.82,breedingIntervalDays:730,hunger:.045,lifespanYears:20,initial:16,prey:['toothfish','squid']},
   {id:'human',name:'Humans',singular:'Human',habitat:'both',color:'#703e57',apex:true,
-    speed:1.55,breedingIntervalDays:639,hunger:.037,life:1740,initial:28,prey:['lion','shark','waterbuck','toothfish']}
+    speed:1.55,breedingIntervalDays:639,hunger:.037,lifespanYears:72.5,initial:28,
+    meals:[['lion',100],['shark',100],['waterbuck',85],['toothfish',65],['gazelle',55],
+      ['squid',30],['silverfish',20],['oribi',18],['lanternfish',8],['krill',6]]}
 ];
 const speciesIndex=new Map(roster.map(({id},index)=>[id,index]));
 export const preySearchRadius={land:64,water:50,both:64};
@@ -48,14 +50,16 @@ export const startingLifeform={
   health:100, ageFraction:.35, minSatiety:55, satietyChoices:45, newbornSatiety:65
 };
 export const SPECIES=[];
-for(const spec of roster){
-  const prey=spec.prey.map(id=>speciesIndex.get(id));
+for(const {meals,...spec} of roster){
+  const prey=(spec.prey??meals.map(([id])=>id)).map(id=>speciesIndex.get(id));
+  const preySatiety=meals?.map(([,satiety])=>satiety);
   const level=prey.length?1+Math.max(...prey.map(index=>SPECIES[index].level)):2;
   const starvationGrace=2*(level-2);
   const breed=spec.breedingIntervalDays===undefined
     ?baseBreedCooldown+spec.breedDelay
     :Math.max(1,Math.round(spec.breedingIntervalDays/daysPerTick));
-  SPECIES.push({...spec,prey,level,starvationGrace,breed});
+  const life=Math.round(spec.lifespanYears*ticksPerYear);
+  SPECIES.push({...spec,prey,preySatiety,level,starvationGrace,breed,life});
 }
 const feedingOrder=SPECIES.map((_,index)=>index).reverse();
 export const predatorsBySpecies=SPECIES.map(()=>[]);
@@ -504,9 +508,13 @@ export class Simulation {
     if(!a.hungry)return;
     const spec=SPECIES[a.species];
     if(spec.prey.length){
-      for(const s of spec.prey){
-        const prey=this.cells[s].get(a.pos);
-        if(prey){this.remove(prey);a.saturation=100;a.roamRemaining=0;break;}
+      for(let i=0;i<spec.prey.length;i++){
+        const prey=this.cells[spec.prey[i]].get(a.pos);
+        if(!prey)continue;
+        this.remove(prey);
+        a.saturation=spec.preySatiety?Math.min(100,a.saturation+spec.preySatiety[i]):100;
+        a.roamRemaining=0;
+        break;
       }
     }else{
       const food=this.fertility(a.pos);

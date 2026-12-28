@@ -1,7 +1,7 @@
 export const daysPerTick=15;
 const ticksPerMonth=30/daysPerTick;
 const monthsPerYear=12;
-const ticksPerYear=ticksPerMonth*monthsPerYear;
+export const ticksPerYear=ticksPerMonth*monthsPerYear;
 const number=new Intl.NumberFormat();
 const compactYears=new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:0});
 
