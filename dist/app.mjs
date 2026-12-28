@@ -7,6 +7,7 @@ import {
 import {icon,animalArt} from './art.mjs';
 import {drawTerrain,drawFertility,drawLabels,drawAnimals,drawGraph,sparkline} from './render.mjs';
 import {readCheckpoint,replayRecentTicks,validTick,waitFrame} from './restore.mjs';
+import {largeCheckpointBytes,readLargeCheckpoint,writeLargeCheckpoint} from './checkpoints.mjs';
 import {daysPerTick,formatClockAge,formatTickAge,formatTickDuration,formatWorldAge,playbackDelay,playbackSpeeds} from './time.mjs';
 const $=id=>document.getElementById(id);
 const number=new Intl.NumberFormat();
@@ -37,15 +38,31 @@ function toBase64(bytes){
 async function checkpoint(replace=false){
   if(!sim||building||checkpointJob===sim||(keepSave&&!replace))return false;
   const source=sim;checkpointJob=source;
+  const isCurrent=()=>sim===source&&!building;
   try{
+    const seed=world.seed,tick=source.tick;
     const value=JSON.stringify(source.save());
-    let data=value,format='json';
+    let data=new Blob([value]),format='json';
     if(typeof CompressionStream!=='undefined'){
-      const stream=new Blob([value]).stream().pipeThrough(new CompressionStream('gzip'));
-      data=toBase64(new Uint8Array(await new Response(stream).arrayBuffer()));format='gzip';
+      const stream=data.stream().pipeThrough(new CompressionStream('gzip'));
+      data=await new Response(stream).blob();format='gzip';
     }
-    if(sim!==source||building)return false;
-    localStorage.setItem(snapshotKey,JSON.stringify({seed:world.seed,format,data}));
+    if(!isCurrent())return false;
+    const record={seed,tick,format,data,writtenAt:Date.now()};
+    let usedDatabase=false;
+    if(data.size>largeCheckpointBytes){
+      try{usedDatabase=await writeLargeCheckpoint(record,isCurrent);}catch{/* Try the existing storage on this device. */}
+    }
+    if(!usedDatabase&&isCurrent()){
+      const text=format==='gzip'?toBase64(new Uint8Array(await data.arrayBuffer())):value;
+      if(!isCurrent())return false;
+      try{localStorage.setItem(snapshotKey,JSON.stringify({...record,data:text}));}
+      catch(error){
+        if(data.size>largeCheckpointBytes)throw error;
+        if(!await writeLargeCheckpoint(record,isCurrent))return false;
+      }
+    }
+    if(!isCurrent())return false;
     checkpointFailed=false;
     saveMeta();
     return true;
@@ -57,6 +74,21 @@ async function checkpoint(replace=false){
     return false;
   }
   finally{if(checkpointJob===source)checkpointJob=null;}
+}
+async function restoreCheckpoint(meta,seed){
+  const local=await readCheckpoint(localStorage.getItem('populous.checkpoint.v'+meta.version),seed);
+  if(meta.version!==saveVersion)return local;
+  try{
+    const record=await readLargeCheckpoint();
+    const preferLarge=!local.saved||(local.writtenAt===undefined
+      ?record?.tick>=local.saved.tick
+      :record?.writtenAt>=local.writtenAt);
+    if(record?.seed===seed&&preferLarge){
+      const large=await readCheckpoint(record,seed);
+      if(large.saved||!local.saved)return large;
+    }
+  }catch{if(!local.saved)return {saved:null,unreadable:true};}
+  return local;
 }
 const speciesNames=indices=>indices.map(index=>SPECIES[index].name).join(', ');
 const speciesDiet=spec=>spec.prey.length?speciesNames(spec.prey):spec.habitat==='land'?'Plants':'Algae';
@@ -254,7 +286,7 @@ async function start(seed,meta){
     const upgrading=meta?.version===2;
     let restored=false,unreadable=false;
     if(meta){
-      const {saved,unreadable:badRecord}=await readCheckpoint(localStorage.getItem('populous.checkpoint.v'+meta.version),seed);
+      const {saved,unreadable:badRecord}=await restoreCheckpoint(meta,seed);
       unreadable=badRecord;
       if(saved){
         try{

@@ -63,6 +63,9 @@ for(const [predator,{prey}] of SPECIES.entries()){
   for(const species of prey)predatorsBySpecies[species].push(predator);
 }
 const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+const migrationSpace=3, migrationSearchLimit=96;
+const migrationDirections=dirs.map((_,heading)=>[0,1,-1,2,-2,3,-3,4].map(turn=>(heading+turn+8)%8));
+const ownSpecies=SPECIES.map((_,index)=>[index]);
 const floraStride=4;
 const floraCycle=floraStride**2;
 function offset(p,dx,dy) {
@@ -75,8 +78,8 @@ function fits(species,biome) {
 }
 export class lifeform {
   #reproductionState;
-  constructor(id,species,pos,age,health,saturation,cycle,starvationTicks=0,roamDirection=-1,roamRemaining=0) {
-    Object.assign(this,{id,species,pos,age,health,saturation,starvationTicks,roamDirection,roamRemaining});
+  constructor(id,species,pos,age,health,saturation,cycle,starvationTicks=0,roamDirection=-1,roamRemaining=0,migrationDirection=-1) {
+    Object.assign(this,{id,species,pos,age,health,saturation,starvationTicks,roamDirection,roamRemaining,migrationDirection});
     this.#reproductionState=Math.min(cycle,SPECIES[species].breed);
   }
   get name(){return SPECIES[this.species].singular+' '+this.id;}
@@ -87,7 +90,6 @@ export class lifeform {
   get ready(){return !this.hungry&&this.#reproductionState<=0&&this.health>=breedingHealth&&this.age>=breedingAge;}
   advance(){this.#reproductionState=Math.max(0,this.#reproductionState-1);this.age++;this.saturation=Math.max(0,this.saturation-this.hungerRate);}
   reproduce(){this.#reproductionState=SPECIES[this.species].breed;this.saturation-=breedingCost;}
-  get vigor(){return (this.ready?150:0)+this.health-this.age/SPECIES[this.species].life*100;}
   loseHealthIfStarving(){
     if(this.saturation>0){
       this.starvationTicks=0;
@@ -98,12 +100,17 @@ export class lifeform {
   }
   save(){
     const row=[this.id,this.species,this.pos,this.age,this.health,this.saturation,this.#reproductionState,this.starvationTicks];
-    if(this.roamDirection>=0)row.push(this.roamDirection,this.roamRemaining);
+    if(this.roamDirection>=0||this.migrationDirection>=0)row.push(this.roamDirection,this.roamRemaining);
+    if(this.migrationDirection>=0)row.push(this.migrationDirection);
     return row;
   }
 }
-const bucketWidth=24, columns=Math.ceil(SIZE/bucketWidth);
-const bucket=p=>Math.floor(p%SIZE/bucketWidth)+columns*Math.floor(Math.floor(p/SIZE)/bucketWidth);
+const bucketWidth=12, columns=Math.ceil(SIZE/bucketWidth);
+const bucket=p=>Math.floor(p%SIZE/bucketWidth)+columns*Math.floor(p/(SIZE*bucketWidth));
+const bucketDistance=(coord,index)=>{
+  const first=index*bucketWidth;
+  return Math.max(0,first-coord,coord-(first+bucketWidth-1));
+};
 
 export class History {
   constructor(levels=[],width=2048,extinctions=[]){
@@ -163,7 +170,7 @@ export class Simulation {
       }
     }
     this.history=new History(saved?.history,Math.max(historyWidth,saved?.historyWidth||0),saved?.extinctions);
-    this.animals=[];this.cells=SPECIES.map(()=>new Map());this.buckets=SPECIES.map(()=>new Map());
+    this.animals=[];this.cells=SPECIES.map(()=>new Map());this.buckets=SPECIES.map(()=>Array(columns*columns));
     this.counts=Array(SPECIES.length).fill(0);
     if(saved){
       this.random.state=saved.random;
@@ -178,15 +185,22 @@ export class Simulation {
     const cells=this.cells[a.species], groups=this.buckets[a.species], key=bucket(a.pos);
     if(add){
       cells.set(a.pos,a);
-      if(!groups.has(key)) groups.set(key,new Set());
-      groups.get(key).add(a);
+      (groups[key]??=new Set()).add(a);
     }else{
       cells.delete(a.pos);
-      const group=groups.get(key);group.delete(a);if(!group.size) groups.delete(key);
+      const group=groups[key];group.delete(a);if(!group.size)groups[key]=undefined;
     }
   }
   insert(a){this.animals.push(a);this.index(a,true);this.counts[a.species]++;}
-  move(a,p){this.index(a,false);a.pos=p;this.index(a,true);}
+  move(a,p){
+    if(bucket(a.pos)!==bucket(p)){
+      this.index(a,false);a.pos=p;this.index(a,true);
+    }else{
+      // Cell order determines feeding order. Bucket order does not affect a distance/ID lookup.
+      const cells=this.cells[a.species];
+      cells.delete(a.pos);a.pos=p;cells.set(p,a);
+    }
+  }
   remove(a){
     this.index(a,false);a.health=0;
     if(--this.counts[a.species]===0){
@@ -266,6 +280,8 @@ export class Simulation {
     const minY=Math.max(0,Math.floor((ay-radius)/bucketWidth));
     const maxY=Math.min(columns-1,Math.floor((ay+radius)/bucketWidth));
     const bucketCount=(maxX-minX+1)*(maxY-minY+1);
+    const centerY=Math.floor(ay/bucketWidth);
+    const rowRange=Math.max(centerY-minY,maxY-centerY);
     const consider=b=>{
       if(a===b)return;
       const dx=b.pos%SIZE-ax,dy=Math.floor(b.pos/SIZE)-ay,d=dx*dx+dy*dy;
@@ -279,9 +295,19 @@ export class Simulation {
         for(const b of this.cells[s].values())consider(b);
         continue;
       }
-      for(let y=minY;y<=maxY;y++){
-        for(let x=minX;x<=maxX;x++){
-          const group=this.buckets[s].get(y*columns+x);
+      const groups=this.buckets[s];
+      // Visit near rows first and skip tiles that cannot beat the current result.
+      for(let row=0;row<=rowRange*2;row++){
+        const y=centerY+(row%2?-(row+1)/2:row/2);
+        if(y<minY||y>maxY)continue;
+        const vertical=bucketDistance(ay,y)**2;
+        if(vertical>distance)continue;
+        const reach=Math.sqrt(distance-vertical);
+        const left=Math.max(minX,Math.floor((ax-reach)/bucketWidth));
+        const right=Math.min(maxX,Math.floor((ax+reach)/bucketWidth));
+        for(let x=left;x<=right;x++){
+          if(vertical+bucketDistance(ax,x)**2>distance)continue;
+          const group=groups[y*columns+x];
           if(group)for(const b of group)consider(b);
         }
       }
@@ -357,6 +383,52 @@ export class Simulation {
       this.move(a,p);a.roamRemaining--;
     }
   }
+  hasMigrationSpace(a,p){
+    let free=0;
+    for(const dir of dirs){
+      const neighbor=offset(p,...dir);
+      if((neighbor===a.pos||this.canMove(a,neighbor))&&++free>=migrationSpace)return true;
+    }
+    return false;
+  }
+  migrationStep(a){
+    const queue=this.migrationQueue??=new Int32Array(migrationSearchLimit);
+    const firstDirections=this.migrationFirstDirections??=new Int8Array(migrationSearchLimit);
+    const visited=this.migrationVisited??=new Set();
+    const order=migrationDirections[a.migrationDirection];
+    visited.clear();visited.add(a.pos);
+    queue[0]=a.pos;firstDirections[0]=-1;
+    let end=1, fallback=-1;
+    for(let i=0;i<end;){
+      const depthEnd=end;
+      if(i)fallback=firstDirections[i];
+      for(;i<depthEnd;i++){
+        const p=queue[i], first=firstDirections[i];
+        if(i&&this.hasMigrationSpace(a,p))return first;
+        if(end===migrationSearchLimit)continue;
+        for(const direction of order){
+          const next=offset(p,...dirs[direction]);
+          if(visited.has(next)||!this.canMove(a,next))continue;
+          visited.add(next);
+          queue[end]=next;firstDirections[end++]=first<0?direction:first;
+          if(end===migrationSearchLimit)break;
+        }
+      }
+    }
+    return fallback;
+  }
+  migrate(a,steps){
+    while(steps-->0){
+      const direction=this.migrationStep(a);
+      if(direction<0)return;
+      this.move(a,offset(a.pos,...dirs[direction]));
+      a.migrationDirection=direction;
+      if(this.hasMigrationSpace(a,a.pos)){
+        a.migrationDirection=-1;
+        return;
+      }
+    }
+  }
   richerNeighbor(a) {
     let best=a.pos, food=this.fertility(best);
     if(food*floraSatietyPerUnit>=100-a.saturation)return best;
@@ -398,7 +470,14 @@ export class Simulation {
       }
     }
     a.roamRemaining=0;
-    if(!target && a.ready) target=this.nearest(a,[a.species],25,b=>b.ready&&b.fledOn!==this.tick);
+    if(!hungry&&a.migrationDirection>=0){
+      if(!this.hasMigrationSpace(a,a.pos)){
+        this.migrate(a,steps);
+        return;
+      }
+      a.migrationDirection=-1;
+    }
+    if(!target && a.ready) target=this.nearest(a,ownSpecies[a.species],25,b=>b.ready&&b.migrationDirection<0&&b.fledOn!==this.tick);
     while(steps-->0){
       if(forage){
         const p=this.richerNeighbor(a);
@@ -444,29 +523,25 @@ export class Simulation {
     }
   }
   birth(parent,mate){
-    const s=parent.species, cells=this.cells[s], start=this.rand(8), lines=[];
+    const s=parent.species, start=this.rand(8);
     for(let k=0;k<8;k++){
-      const dir=dirs[(start+k)%8], p=offset(parent.pos,...dir);
-      if(p<0||!fits(s,this.world.terrain[p]))continue;
-      if(!cells.has(p)){this.spawn(s,p);parent.reproduce();mate.reproduce();return;}
-      lines.push({p,dir,occupant:cells.get(p)});
-    }
-    lines.sort((a,b)=>a.occupant.vigor-b.occupant.vigor);
-    for(const {p,dir} of lines){
-      let end=p;const chain=[];
-      while(end>=0 && fits(s,this.world.terrain[end]) && cells.has(end)){
-        chain.push(cells.get(end));end=offset(end,...dir);
-      }
-      if(end<0||!fits(s,this.world.terrain[end])) continue;
-      for(let k=chain.length-1;k>=0;k--){const old=chain[k].pos;this.move(chain[k],end);end=old;}
+      const p=offset(parent.pos,...dirs[(start+k)%8]);
+      if(!this.canMove(parent,p))continue;
       this.spawn(s,p);parent.reproduce();mate.reproduce();return;
     }
+    const dx=Math.sign(parent.pos%SIZE-mate.pos%SIZE);
+    const dy=Math.sign(Math.floor(parent.pos/SIZE)-Math.floor(mate.pos/SIZE));
+    const away=dirs.findIndex(([x,y])=>x===dx&&y===dy);
+    parent.migrationDirection=away;
+    mate.migrationDirection=(away+4)%8;
   }
   step(){
     if(!this.animals.length)return false;
     this.tick++;
-    const current=this.animals.slice();
-    for(const a of current){a.advance();this.travel(a);}
+    const animals=this.animals, startingPopulation=animals.length;
+    for(let i=0;i<startingPopulation;i++){
+      const a=animals[i];a.advance();this.travel(a);
+    }
     // End-of-tick feeding resolves predators before their prey can feed.
     for(const s of feedingOrder){
       for(const a of this.cells[s].values()){
@@ -475,18 +550,23 @@ export class Simulation {
         if(a.health<=0 || a.age>=SPECIES[s].life)this.remove(a);
       }
     }
-    for(const a of current){
-      if(!a.ready||a.fledOn===this.tick)continue;
+    for(let i=0;i<startingPopulation;i++){
+      const a=animals[i];
+      if(!a.ready||a.migrationDirection>=0||a.fledOn===this.tick)continue;
       const start=this.rand(8);
       for(let i=0;i<8;i++){
         const other=this.cells[a.species].get(offset(a.pos,...dirs[(start+i)%8]));
-        if(!other?.ready||other.fledOn===this.tick)continue;
+        if(!other?.ready||other.migrationDirection>=0||other.fledOn===this.tick)continue;
         if(this.nearbyPredator(a))break;
         if(this.nearbyPredator(other))continue;
         this.birth(a,other);break;
       }
     }
-    this.animals=this.animals.filter(a=>a.health>0);
+    if(animals.length!==this.counts.reduce((sum,count)=>sum+count,0)){
+      let living=0;
+      for(const a of animals)if(a.health>0)animals[living++]=a;
+      animals.length=living;
+    }
     this.spreadFlora();
     if(this.tick%96===0)this.prune();
     this.history.add(this.tick,this.counts);

@@ -494,16 +494,49 @@ test('loading a checkpoint caps remaining cooldowns at the new species intervals
   const resumed=new Simulation(world,saved);
   assert.deepEqual(resumed.animals.map(a=>a.save()[6]),[43,49,9]);
 });
-test('a birth in a crowded neighborhood displaces a neighbor and preserves unique occupancy',()=>{
-  const pos=world.terrain.findIndex((b,i)=>b===2&&i%SIZE>3&&i%SIZE<SIZE-4&&i>3*SIZE&&[-2,-1,0,1,2].every(dx=>[-2,-1,0,1,2].every(dy=>world.terrain[i+dx+dy*SIZE]!==WATER_BIOME)));
-  const animals=[ready(1,0,pos,390)];let id=2;
-  for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++)if(x||y)animals.push(ready(id++,0,pos+x+y*SIZE,370));
-  const sim=new Simulation(world,{tick:1,nextId:id,random:2,animals,patches:[],history:[]});
-  const parent=sim.animals[0],mate=sim.animals[1];sim.birth(parent,mate);
-  assert.equal(sim.animals.length,10);assert.equal(sim.cells[0].size,10);
-  assert.equal(parent.ready,false);assert.equal(mate.ready,false);
-  assert.ok(Math.abs(sim.animals.at(-1).pos%SIZE-pos%SIZE)<=1);
-  assert.ok(Math.abs(Math.floor(sim.animals.at(-1).pos/SIZE)-Math.floor(pos/SIZE))<=1);
+test('a crowded pair cancels birth and follows a legal route to three vacant neighbors',()=>{
+  const p=450*SIZE+100, terrain=new Uint8Array(CELLS).fill(WATER_BIOME);
+  for(const tile of [p,p+1,p-1,p-2,p-3,p-3+SIZE,p-3-SIZE,p-9])terrain[tile]=2;
+  const map={...world,terrain};
+  const animals=[ready(1,0,p),ready(2,0,p+1),ready(3,0,p-1)];
+  const sim=new Simulation(map,{tick:1,nextId:4,random:2,animals,patches:[],history:[]});
+  const [parent,mate,blocker]=sim.animals;
+  sim.birth(parent,mate);
+  assert.deepEqual(sim.animals.map(a=>a.pos),[p,p+1,p-1]);
+  assert.equal(parent.saturation,85);
+  assert.equal(mate.saturation,85);
+  assert.equal(parent.save()[6],0);
+  assert.equal(mate.save()[6],0);
+  assert.ok(parent.migrationDirection>=0&&mate.migrationDirection>=0);
+  sim.random.next=()=>.99;
+  sim.travel(parent);
+  assert.equal(parent.pos,p);
+
+  sim.move(blocker,p-9);
+  sim.travel(parent);
+  assert.equal(parent.pos,p-1);
+  assert.ok(parent.migrationDirection>=0);
+  const resumed=new Simulation(map,JSON.parse(JSON.stringify(sim.save())));
+  assert.equal(resumed.animals[0].migrationDirection,parent.migrationDirection);
+  resumed.random.next=()=>.99;
+  for(const [run,animal] of [[sim,parent],[resumed,resumed.animals[0]]]){
+    run.travel(animal);
+    assert.equal(animal.pos,p-2);
+    assert.equal(animal.migrationDirection,-1);
+  }
+  assert.deepEqual(resumed.save(),sim.save());
+});
+test('nearest searches preserve distance, eligibility, and ID ties across bucket boundaries',()=>{
+  const p=360*SIZE+360, sim=empty({...world,terrain:new Uint8Array(CELLS).fill(2)});
+  sim.spawn(0,p+1);sim.spawn(0,p-1);sim.spawn(0,p-SIZE);
+  for(let i=0;i<80;i++)sim.spawn(0,p+SIZE*10+i);
+  const [east,west,north]=sim.animals;
+  assert.equal(sim.nearest({pos:p},[0],8,()=>true),east);
+  assert.equal(sim.nearest({pos:p},[0],8,a=>a!==east),west);
+  sim.move(east,p+2);
+  assert.equal(sim.nearest({pos:p},[0],8,()=>true),west);
+  assert.equal(sim.nearest({pos:p},[0],8,a=>a===north),north);
+  assert.equal(sim.nearest({pos:p},[0],.9,()=>true),null);
 });
 test('history retains recent ticks, coarser older samples and the original population',()=>{
   const h=new History([],20);

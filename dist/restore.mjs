@@ -10,14 +10,16 @@ const validPosition=p=>Number.isInteger(p)&&p>=0&&p<CELLS;
 
 function validAnimals(rows){
   if(!Array.isArray(rows))return false;
-  const occupied=new Set();
+  const occupied=new Uint32Array(Math.ceil(CELLS*SPECIES.length/32));
   for(const row of rows){
     if(!Array.isArray(row)||row.length<7||!row.every(Number.isFinite))return false;
     const [id,species,pos]=row;
     if(!Number.isSafeInteger(id)||id<1||!Number.isInteger(species)||!SPECIES[species]||!validPosition(pos))return false;
+    if(row.length>10&&(!Number.isInteger(row[10])||row[10]<-1||row[10]>=8))return false;
     const cell=species*CELLS+pos;
-    if(occupied.has(cell))return false;
-    occupied.add(cell);
+    const mask=1<<(cell&31), word=cell>>>5;
+    if(occupied[word]&mask)return false;
+    occupied[word]|=mask;
   }
   return true;
 }
@@ -37,8 +39,8 @@ function validCheckpoint(saved){
 }
 
 async function inflate(data){
-  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
-  const reader=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const blob=data instanceof Blob?data:new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]);
+  const reader=blob.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
   const decoder=new TextDecoder();
   const deadline=performance.now()+checkpointReadMs;
   const timeout=setTimeout(()=>{void reader.cancel().catch(()=>{});},checkpointReadMs);
@@ -56,15 +58,20 @@ async function inflate(data){
   }
 }
 
-export async function readCheckpoint(text,seed){
-  if(text===null)return {saved:null,unreadable:false};
+export async function readCheckpoint(input,seed){
+  if(input===null)return {saved:null,unreadable:false};
   try{
-    const record=JSON.parse(text);
-    if(!record||typeof record.data!=='string')throw new Error('Invalid checkpoint record');
+    const record=typeof input==='string'?JSON.parse(input):input;
+    if(!record||(typeof record.data!=='string'&&!(record.data instanceof Blob)))throw new Error('Invalid checkpoint record');
     if(record.seed!==seed)return {saved:null,unreadable:false};
-    const raw=record.format==='gzip'?await inflate(record.data):record.data;
+    const raw=record.format==='gzip'?await inflate(record.data):
+      record.data instanceof Blob?await record.data.text():record.data;
     const saved=JSON.parse(raw);
-    if(validCheckpoint(saved))return {saved,unreadable:false};
+    if(validCheckpoint(saved)){
+      const restored={saved,unreadable:false};
+      if(Number.isFinite(record.writtenAt))restored.writtenAt=record.writtenAt;
+      return restored;
+    }
   }catch{/* Leave the original record available for a later recovery attempt. */}
   return {saved:null,unreadable:true};
 }

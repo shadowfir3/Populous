@@ -620,6 +620,10 @@ for (const [predator, { prey }] of SPECIES.entries()) {
   for (const species of prey) predatorsBySpecies[species].push(predator);
 }
 var dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+var migrationSpace = 3;
+var migrationSearchLimit = 96;
+var migrationDirections = dirs.map((_, heading) => [0, 1, -1, 2, -2, 3, -3, 4].map((turn) => (heading + turn + 8) % 8));
+var ownSpecies = SPECIES.map((_, index) => [index]);
 var floraStride = 4;
 var floraCycle = floraStride ** 2;
 function offset(p, dx, dy) {
@@ -632,8 +636,8 @@ function fits(species, biome) {
 }
 var lifeform = class {
   #reproductionState;
-  constructor(id, species, pos, age, health, saturation, cycle, starvationTicks = 0, roamDirection = -1, roamRemaining = 0) {
-    Object.assign(this, { id, species, pos, age, health, saturation, starvationTicks, roamDirection, roamRemaining });
+  constructor(id, species, pos, age, health, saturation, cycle, starvationTicks = 0, roamDirection = -1, roamRemaining = 0, migrationDirection = -1) {
+    Object.assign(this, { id, species, pos, age, health, saturation, starvationTicks, roamDirection, roamRemaining, migrationDirection });
     this.#reproductionState = Math.min(cycle, SPECIES[species].breed);
   }
   get name() {
@@ -663,9 +667,6 @@ var lifeform = class {
     this.#reproductionState = SPECIES[this.species].breed;
     this.saturation -= breedingCost;
   }
-  get vigor() {
-    return (this.ready ? 150 : 0) + this.health - this.age / SPECIES[this.species].life * 100;
-  }
   loseHealthIfStarving() {
     if (this.saturation > 0) {
       this.starvationTicks = 0;
@@ -676,13 +677,18 @@ var lifeform = class {
   }
   save() {
     const row = [this.id, this.species, this.pos, this.age, this.health, this.saturation, this.#reproductionState, this.starvationTicks];
-    if (this.roamDirection >= 0) row.push(this.roamDirection, this.roamRemaining);
+    if (this.roamDirection >= 0 || this.migrationDirection >= 0) row.push(this.roamDirection, this.roamRemaining);
+    if (this.migrationDirection >= 0) row.push(this.migrationDirection);
     return row;
   }
 };
-var bucketWidth = 24;
+var bucketWidth = 12;
 var columns = Math.ceil(SIZE / bucketWidth);
-var bucket = (p) => Math.floor(p % SIZE / bucketWidth) + columns * Math.floor(Math.floor(p / SIZE) / bucketWidth);
+var bucket = (p) => Math.floor(p % SIZE / bucketWidth) + columns * Math.floor(p / (SIZE * bucketWidth));
+var bucketDistance = (coord, index) => {
+  const first = index * bucketWidth;
+  return Math.max(0, first - coord, coord - (first + bucketWidth - 1));
+};
 var History = class {
   constructor(levels = [], width = 2048, extinctions = []) {
     this.levels = levels;
@@ -745,7 +751,7 @@ var Simulation = class {
     this.history = new History(saved?.history, Math.max(historyWidth, saved?.historyWidth || 0), saved?.extinctions);
     this.animals = [];
     this.cells = SPECIES.map(() => /* @__PURE__ */ new Map());
-    this.buckets = SPECIES.map(() => /* @__PURE__ */ new Map());
+    this.buckets = SPECIES.map(() => Array(columns * columns));
     this.counts = Array(SPECIES.length).fill(0);
     if (saved) {
       this.random.state = saved.random;
@@ -763,13 +769,12 @@ var Simulation = class {
     const cells = this.cells[a.species], groups = this.buckets[a.species], key = bucket(a.pos);
     if (add) {
       cells.set(a.pos, a);
-      if (!groups.has(key)) groups.set(key, /* @__PURE__ */ new Set());
-      groups.get(key).add(a);
+      (groups[key] ??= /* @__PURE__ */ new Set()).add(a);
     } else {
       cells.delete(a.pos);
-      const group = groups.get(key);
+      const group = groups[key];
       group.delete(a);
-      if (!group.size) groups.delete(key);
+      if (!group.size) groups[key] = void 0;
     }
   }
   insert(a) {
@@ -778,9 +783,16 @@ var Simulation = class {
     this.counts[a.species]++;
   }
   move(a, p) {
-    this.index(a, false);
-    a.pos = p;
-    this.index(a, true);
+    if (bucket(a.pos) !== bucket(p)) {
+      this.index(a, false);
+      a.pos = p;
+      this.index(a, true);
+    } else {
+      const cells = this.cells[a.species];
+      cells.delete(a.pos);
+      a.pos = p;
+      cells.set(p, a);
+    }
   }
   remove(a) {
     this.index(a, false);
@@ -863,6 +875,8 @@ var Simulation = class {
     const minY = Math.max(0, Math.floor((ay - radius) / bucketWidth));
     const maxY = Math.min(columns - 1, Math.floor((ay + radius) / bucketWidth));
     const bucketCount = (maxX - minX + 1) * (maxY - minY + 1);
+    const centerY = Math.floor(ay / bucketWidth);
+    const rowRange = Math.max(centerY - minY, maxY - centerY);
     const consider = (b) => {
       if (a === b) return;
       const dx = b.pos % SIZE - ax, dy = Math.floor(b.pos / SIZE) - ay, d = dx * dx + dy * dy;
@@ -876,9 +890,18 @@ var Simulation = class {
         for (const b of this.cells[s].values()) consider(b);
         continue;
       }
-      for (let y = minY; y <= maxY; y++) {
-        for (let x = minX; x <= maxX; x++) {
-          const group = this.buckets[s].get(y * columns + x);
+      const groups = this.buckets[s];
+      for (let row = 0; row <= rowRange * 2; row++) {
+        const y = centerY + (row % 2 ? -(row + 1) / 2 : row / 2);
+        if (y < minY || y > maxY) continue;
+        const vertical = bucketDistance(ay, y) ** 2;
+        if (vertical > distance) continue;
+        const reach = Math.sqrt(distance - vertical);
+        const left = Math.max(minX, Math.floor((ax - reach) / bucketWidth));
+        const right = Math.min(maxX, Math.floor((ax + reach) / bucketWidth));
+        for (let x = left; x <= right; x++) {
+          if (vertical + bucketDistance(ax, x) ** 2 > distance) continue;
+          const group = groups[y * columns + x];
           if (group) for (const b of group) consider(b);
         }
       }
@@ -954,6 +977,55 @@ var Simulation = class {
       a.roamRemaining--;
     }
   }
+  hasMigrationSpace(a, p) {
+    let free = 0;
+    for (const dir of dirs) {
+      const neighbor = offset(p, ...dir);
+      if ((neighbor === a.pos || this.canMove(a, neighbor)) && ++free >= migrationSpace) return true;
+    }
+    return false;
+  }
+  migrationStep(a) {
+    const queue = this.migrationQueue ??= new Int32Array(migrationSearchLimit);
+    const firstDirections = this.migrationFirstDirections ??= new Int8Array(migrationSearchLimit);
+    const visited = this.migrationVisited ??= /* @__PURE__ */ new Set();
+    const order = migrationDirections[a.migrationDirection];
+    visited.clear();
+    visited.add(a.pos);
+    queue[0] = a.pos;
+    firstDirections[0] = -1;
+    let end = 1, fallback = -1;
+    for (let i = 0; i < end; ) {
+      const depthEnd = end;
+      if (i) fallback = firstDirections[i];
+      for (; i < depthEnd; i++) {
+        const p = queue[i], first = firstDirections[i];
+        if (i && this.hasMigrationSpace(a, p)) return first;
+        if (end === migrationSearchLimit) continue;
+        for (const direction of order) {
+          const next = offset(p, ...dirs[direction]);
+          if (visited.has(next) || !this.canMove(a, next)) continue;
+          visited.add(next);
+          queue[end] = next;
+          firstDirections[end++] = first < 0 ? direction : first;
+          if (end === migrationSearchLimit) break;
+        }
+      }
+    }
+    return fallback;
+  }
+  migrate(a, steps) {
+    while (steps-- > 0) {
+      const direction = this.migrationStep(a);
+      if (direction < 0) return;
+      this.move(a, offset(a.pos, ...dirs[direction]));
+      a.migrationDirection = direction;
+      if (this.hasMigrationSpace(a, a.pos)) {
+        a.migrationDirection = -1;
+        return;
+      }
+    }
+  }
   richerNeighbor(a) {
     let best = a.pos, food = this.fertility(best);
     if (food * floraSatietyPerUnit >= 100 - a.saturation) return best;
@@ -998,7 +1070,14 @@ var Simulation = class {
       }
     }
     a.roamRemaining = 0;
-    if (!target && a.ready) target = this.nearest(a, [a.species], 25, (b) => b.ready && b.fledOn !== this.tick);
+    if (!hungry && a.migrationDirection >= 0) {
+      if (!this.hasMigrationSpace(a, a.pos)) {
+        this.migrate(a, steps);
+        return;
+      }
+      a.migrationDirection = -1;
+    }
+    if (!target && a.ready) target = this.nearest(a, ownSpecies[a.species], 25, (b) => b.ready && b.migrationDirection < 0 && b.fledOn !== this.tick);
     while (steps-- > 0) {
       if (forage) {
         const p2 = this.richerNeighbor(a);
@@ -1055,43 +1134,27 @@ var Simulation = class {
     }
   }
   birth(parent, mate) {
-    const s = parent.species, cells = this.cells[s], start2 = this.rand(8), lines = [];
+    const s = parent.species, start2 = this.rand(8);
     for (let k = 0; k < 8; k++) {
-      const dir = dirs[(start2 + k) % 8], p = offset(parent.pos, ...dir);
-      if (p < 0 || !fits(s, this.world.terrain[p])) continue;
-      if (!cells.has(p)) {
-        this.spawn(s, p);
-        parent.reproduce();
-        mate.reproduce();
-        return;
-      }
-      lines.push({ p, dir, occupant: cells.get(p) });
-    }
-    lines.sort((a, b) => a.occupant.vigor - b.occupant.vigor);
-    for (const { p, dir } of lines) {
-      let end = p;
-      const chain = [];
-      while (end >= 0 && fits(s, this.world.terrain[end]) && cells.has(end)) {
-        chain.push(cells.get(end));
-        end = offset(end, ...dir);
-      }
-      if (end < 0 || !fits(s, this.world.terrain[end])) continue;
-      for (let k = chain.length - 1; k >= 0; k--) {
-        const old = chain[k].pos;
-        this.move(chain[k], end);
-        end = old;
-      }
+      const p = offset(parent.pos, ...dirs[(start2 + k) % 8]);
+      if (!this.canMove(parent, p)) continue;
       this.spawn(s, p);
       parent.reproduce();
       mate.reproduce();
       return;
     }
+    const dx = Math.sign(parent.pos % SIZE - mate.pos % SIZE);
+    const dy = Math.sign(Math.floor(parent.pos / SIZE) - Math.floor(mate.pos / SIZE));
+    const away = dirs.findIndex(([x, y]) => x === dx && y === dy);
+    parent.migrationDirection = away;
+    mate.migrationDirection = (away + 4) % 8;
   }
   step() {
     if (!this.animals.length) return false;
     this.tick++;
-    const current = this.animals.slice();
-    for (const a of current) {
+    const animals = this.animals, startingPopulation = animals.length;
+    for (let i = 0; i < startingPopulation; i++) {
+      const a = animals[i];
       a.advance();
       this.travel(a);
     }
@@ -1102,19 +1165,24 @@ var Simulation = class {
         if (a.health <= 0 || a.age >= SPECIES[s].life) this.remove(a);
       }
     }
-    for (const a of current) {
-      if (!a.ready || a.fledOn === this.tick) continue;
+    for (let i = 0; i < startingPopulation; i++) {
+      const a = animals[i];
+      if (!a.ready || a.migrationDirection >= 0 || a.fledOn === this.tick) continue;
       const start2 = this.rand(8);
-      for (let i = 0; i < 8; i++) {
-        const other = this.cells[a.species].get(offset(a.pos, ...dirs[(start2 + i) % 8]));
-        if (!other?.ready || other.fledOn === this.tick) continue;
+      for (let i2 = 0; i2 < 8; i2++) {
+        const other = this.cells[a.species].get(offset(a.pos, ...dirs[(start2 + i2) % 8]));
+        if (!other?.ready || other.migrationDirection >= 0 || other.fledOn === this.tick) continue;
         if (this.nearbyPredator(a)) break;
         if (this.nearbyPredator(other)) continue;
         this.birth(a, other);
         break;
       }
     }
-    this.animals = this.animals.filter((a) => a.health > 0);
+    if (animals.length !== this.counts.reduce((sum, count) => sum + count, 0)) {
+      let living = 0;
+      for (const a of animals) if (a.health > 0) animals[living++] = a;
+      animals.length = living;
+    }
     this.spreadFlora();
     if (this.tick % 96 === 0) this.prune();
     this.history.add(this.tick, this.counts);
@@ -1767,14 +1835,16 @@ var validTick = (tick) => Number.isSafeInteger(tick) && tick >= 0;
 var validPosition = (p) => Number.isInteger(p) && p >= 0 && p < CELLS;
 function validAnimals(rows) {
   if (!Array.isArray(rows)) return false;
-  const occupied = /* @__PURE__ */ new Set();
+  const occupied = new Uint32Array(Math.ceil(CELLS * SPECIES.length / 32));
   for (const row of rows) {
     if (!Array.isArray(row) || row.length < 7 || !row.every(Number.isFinite)) return false;
     const [id, species, pos] = row;
     if (!Number.isSafeInteger(id) || id < 1 || !Number.isInteger(species) || !SPECIES[species] || !validPosition(pos)) return false;
+    if (row.length > 10 && (!Number.isInteger(row[10]) || row[10] < -1 || row[10] >= 8)) return false;
     const cell = species * CELLS + pos;
-    if (occupied.has(cell)) return false;
-    occupied.add(cell);
+    const mask = 1 << (cell & 31), word = cell >>> 5;
+    if (occupied[word] & mask) return false;
+    occupied[word] |= mask;
   }
   return true;
 }
@@ -1791,8 +1861,8 @@ function validCheckpoint(saved) {
   return true;
 }
 async function inflate(data) {
-  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  const blob = data instanceof Blob ? data : new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]);
+  const reader = blob.stream().pipeThrough(new DecompressionStream("gzip")).getReader();
   const decoder = new TextDecoder();
   const deadline = performance.now() + checkpointReadMs;
   const timeout = setTimeout(() => {
@@ -1813,15 +1883,19 @@ async function inflate(data) {
     });
   }
 }
-async function readCheckpoint(text, seed) {
-  if (text === null) return { saved: null, unreadable: false };
+async function readCheckpoint(input, seed) {
+  if (input === null) return { saved: null, unreadable: false };
   try {
-    const record = JSON.parse(text);
-    if (!record || typeof record.data !== "string") throw new Error("Invalid checkpoint record");
+    const record = typeof input === "string" ? JSON.parse(input) : input;
+    if (!record || typeof record.data !== "string" && !(record.data instanceof Blob)) throw new Error("Invalid checkpoint record");
     if (record.seed !== seed) return { saved: null, unreadable: false };
-    const raw = record.format === "gzip" ? await inflate(record.data) : record.data;
+    const raw = record.format === "gzip" ? await inflate(record.data) : record.data instanceof Blob ? await record.data.text() : record.data;
     const saved = JSON.parse(raw);
-    if (validCheckpoint(saved)) return { saved, unreadable: false };
+    if (validCheckpoint(saved)) {
+      const restored = { saved, unreadable: false };
+      if (Number.isFinite(record.writtenAt)) restored.writtenAt = record.writtenAt;
+      return restored;
+    }
   } catch {
   }
   return { saved: null, unreadable: true };
@@ -1836,6 +1910,64 @@ async function replayRecentTicks(sim2, target) {
     } while (sim2.tick < target && sim2.animals.length && performance.now() < frameEnd);
     if (sim2.tick < target && sim2.animals.length && performance.now() < deadline) await waitFrame();
   }
+}
+
+// dist/checkpoints.mjs
+var databaseName = "populous-checkpoints-v4";
+var storeName = "world";
+var largeCheckpointBytes = 15e5;
+async function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1);
+    let expired = false;
+    const timeout = setTimeout(() => {
+      expired = true;
+      reject(new Error("Checkpoint storage did not open"));
+    }, 2500);
+    request.onupgradeneeded = () => request.result.createObjectStore(storeName);
+    request.onsuccess = () => {
+      clearTimeout(timeout);
+      if (expired) request.result.close();
+      else resolve(request.result);
+    };
+    request.onerror = () => {
+      clearTimeout(timeout);
+      reject(request.error);
+    };
+  });
+}
+async function withStore(mode, operation) {
+  const db = await openDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, mode);
+      const request = operation(transaction.objectStore(storeName));
+      const timeout = setTimeout(() => {
+        try {
+          transaction.abort();
+        } catch {
+        }
+        reject(new Error("Checkpoint storage timed out"));
+      }, mode === "readonly" ? 2500 : 1e4);
+      transaction.oncomplete = () => {
+        clearTimeout(timeout);
+        resolve(request?.result);
+      };
+      transaction.onabort = () => {
+        clearTimeout(timeout);
+        reject(transaction.error ?? new Error("Checkpoint transaction aborted"));
+      };
+    });
+  } finally {
+    db.close();
+  }
+}
+async function readLargeCheckpoint() {
+  if (typeof indexedDB === "undefined") return null;
+  return await withStore("readonly", (store) => store.get("latest")) ?? null;
+}
+async function writeLargeCheckpoint(record, isCurrent) {
+  return Boolean(await withStore("readwrite", (store) => isCurrent() ? store.put(record, "latest") : null));
 }
 
 // dist/app.mjs
@@ -1888,16 +2020,36 @@ async function checkpoint(replace = false) {
   if (!sim || building || checkpointJob === sim || keepSave && !replace) return false;
   const source = sim;
   checkpointJob = source;
+  const isCurrent = () => sim === source && !building;
   try {
+    const seed = world.seed, tick = source.tick;
     const value = JSON.stringify(source.save());
-    let data = value, format = "json";
+    let data = new Blob([value]), format = "json";
     if (typeof CompressionStream !== "undefined") {
-      const stream = new Blob([value]).stream().pipeThrough(new CompressionStream("gzip"));
-      data = toBase64(new Uint8Array(await new Response(stream).arrayBuffer()));
+      const stream = data.stream().pipeThrough(new CompressionStream("gzip"));
+      data = await new Response(stream).blob();
       format = "gzip";
     }
-    if (sim !== source || building) return false;
-    localStorage.setItem(snapshotKey, JSON.stringify({ seed: world.seed, format, data }));
+    if (!isCurrent()) return false;
+    const record = { seed, tick, format, data, writtenAt: Date.now() };
+    let usedDatabase = false;
+    if (data.size > largeCheckpointBytes) {
+      try {
+        usedDatabase = await writeLargeCheckpoint(record, isCurrent);
+      } catch {
+      }
+    }
+    if (!usedDatabase && isCurrent()) {
+      const text = format === "gzip" ? toBase64(new Uint8Array(await data.arrayBuffer())) : value;
+      if (!isCurrent()) return false;
+      try {
+        localStorage.setItem(snapshotKey, JSON.stringify({ ...record, data: text }));
+      } catch (error) {
+        if (data.size > largeCheckpointBytes) throw error;
+        if (!await writeLargeCheckpoint(record, isCurrent)) return false;
+      }
+    }
+    if (!isCurrent()) return false;
     checkpointFailed = false;
     saveMeta();
     return true;
@@ -1910,6 +2062,21 @@ async function checkpoint(replace = false) {
   } finally {
     if (checkpointJob === source) checkpointJob = null;
   }
+}
+async function restoreCheckpoint(meta, seed) {
+  const local = await readCheckpoint(localStorage.getItem("populous.checkpoint.v" + meta.version), seed);
+  if (meta.version !== saveVersion) return local;
+  try {
+    const record = await readLargeCheckpoint();
+    const preferLarge = !local.saved || (local.writtenAt === void 0 ? record?.tick >= local.saved.tick : record?.writtenAt >= local.writtenAt);
+    if (record?.seed === seed && preferLarge) {
+      const large = await readCheckpoint(record, seed);
+      if (large.saved || !local.saved) return large;
+    }
+  } catch {
+    if (!local.saved) return { saved: null, unreadable: true };
+  }
+  return local;
 }
 var speciesNames = (indices) => indices.map((index) => SPECIES[index].name).join(", ");
 var speciesDiet = (spec) => spec.prey.length ? speciesNames(spec.prey) : spec.habitat === "land" ? "Plants" : "Algae";
@@ -2142,7 +2309,7 @@ async function start(seed, meta) {
     const upgrading = meta?.version === 2;
     let restored = false, unreadable = false;
     if (meta) {
-      const { saved, unreadable: badRecord } = await readCheckpoint(localStorage.getItem("populous.checkpoint.v" + meta.version), seed);
+      const { saved, unreadable: badRecord } = await restoreCheckpoint(meta, seed);
       unreadable = badRecord;
       if (saved) {
         try {

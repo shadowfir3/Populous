@@ -28,7 +28,9 @@ Feeding happens on the tile where a hungry lifeform ends its movement. A grazer 
 
 Breeding requires age of at least 12 ticks, health of at least 50, satiety of at least one-third, and zero cooldown. Both parents must be ready, belong to the same species, and occupy adjacent tiles. Flight earlier in the tick or predator detection at the breeding stage rules out either parent.
 
-A successful birth places one newborn on a legal neighboring tile. In a crowded area, the simulation can shift a row of same-species individuals toward a free tile to make room. Each parent spends 20 satiety and begins its species’ cooldown. Published breeding intervals and seasonal proxies are rounded to the nearest 15-day tick. Other groups use a 20-tick base plus a size allowance. [Breeding interval sources](species.md#breeding-interval-sources)
+A successful birth places one newborn on a legal neighboring tile. Each parent spends 20 satiety and begins its species’ cooldown. Published breeding intervals and seasonal proxies are rounded to the nearest 15-day tick. Other groups use a 20-tick base plus a size allowance. [Breeding interval sources](species.md#breeding-interval-sources)
+
+If every neighboring tile is blocked, the pair abandons the birth and starts migrating. A tile is free for this purpose if it is in the species’ habitat and has space for one more individual of that species. The canceled attempt costs zero satiety and adds zero cooldown. Each migrant seeks a reachable tile with at least three free neighbors and can breed again when it reaches one. Flight and food seeking take priority during migration. A lifeform surrounded by its own species waits for a legal step to open.
 
 At zero satiety, predators receive two ticks of starvation grace per trophic level above the grazers’ level 2. Grazers start losing health immediately at zero satiety. After the grace period, a starving lifeform loses three health per tick. Eating resets the starvation count. Satiety above 55 restores one health per tick, up to 100.
 
@@ -57,7 +59,7 @@ Growth adds whole food units on simulation ticks. The starting share of green ti
 
 ## Saved worlds
 
-The browser or installed app keeps checkpoints on the device. Version 4 checkpoints store flora coverage and growth. Loading a checkpoint preserves established patches and applies the current food caps. A loaded breeding cooldown is capped at its species’ current total.
+The browser or installed app keeps checkpoints on the device. Large checkpoints go into IndexedDB as compressed blobs when the browser supports compression. Checkpoints retain all lifeform state, including active migration, population history, and flora. Loading a checkpoint applies the current food caps and caps remaining breeding cooldowns at their species’ current totals.
 
 Startup opens the latest usable checkpoint and attempts a short catch-up. A recovery notice shows if the world opened at an earlier tick. If a checkpoint cannot be opened, Populous can open a temporary recovery from the same world seed. Choose **Save this recovery** to replace the previous save.
 

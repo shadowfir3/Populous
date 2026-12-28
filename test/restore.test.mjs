@@ -18,6 +18,13 @@ test('checkpoint recovery reads both legacy JSON and compressed checkpoints',asy
   }
 });
 
+test('binary checkpoints retain the migration direction and write time',async()=>{
+  const saved={...snapshot,animals:[[1,0,42,12,100,65,20,0,-1,0,4]]};
+  const writtenAt=1234;
+  const data=new Blob([gzipSync(JSON.stringify(saved))]);
+  assert.deepEqual(await readCheckpoint({seed,format:'gzip',data,writtenAt},seed),{saved,unreadable:false,writtenAt});
+});
+
 test('checkpoint recovery distinguishes absent data from unreadable saves',async()=>{
   assert.deepEqual(await readCheckpoint(null,seed),{saved:null,unreadable:false});
   const invalid=[
