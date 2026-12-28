@@ -24,7 +24,7 @@ const roster = [
   {id:'silverfish',name:'Medium fish',singular:'Medium fish',habitat:'water',color:'#5486a3',
     speed:1.34,breedingIntervalDays:365,hunger:.115,lifespanYears:20,initial:107,prey:['lanternfish','krill','copepod']},
   {id:'squid',name:'Squid',singular:'Squid',habitat:'water',color:'#62589c',
-    speed:1.65,breedingIntervalDays:365,hunger:.085,lifespanYears:2,initial:42,prey:['lanternfish','silverfish']},
+    speed:1.65,breedingIntervalDays:365,hunger:.085,lifespanYears:3,initial:42,prey:['lanternfish','silverfish']},
   {id:'toothfish',name:'Large fish',singular:'Large fish',habitat:'water',color:'#3c656a',
     speed:1.87,breedingIntervalDays:365,hunger:.075,lifespanYears:39,initial:30,prey:['silverfish','squid']},
   {id:'fox',name:'Foxes',singular:'Fox',habitat:'land',color:'#b97458',

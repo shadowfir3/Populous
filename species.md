@@ -55,7 +55,7 @@ Plankton and shrimp eat algae. Small and medium fish hunt both grazers, and medi
 | Shrimp | 405 | 0.78 | 0.67 | 7 / 168 | 22 | 0 |
 | Small fish | 120 | 1.24 | 0.15 | 3.5 / 84 | 24 | 2 |
 | Medium fish | 107 | 1.34 | 0.115 | 20 / 480 | 24 | 4 |
-| Squid | 42 | 1.65 | 0.085 | 2 / 48 | 24 | 6 |
+| Squid | 42 | 1.65 | 0.085 | 3 / 72 | 24 | 6 |
 | Large fish | 30 | 1.87 | 0.075 | 39 / 936 | 24 | 8 |
 | Sharks | 16 | 1.82 | 0.045 | 20 / 480 | 49 | 10 |
 
@@ -96,7 +96,7 @@ The age at which a lifeform dies is a model cap. Individuals can die earlier fro
 | Shrimp | Antarctic krill (*Euphausia superba*) | Seven-year model cap based on reported lifespans above six years. |
 | Small fish | Antarctic lanternfish (*Electrona antarctica*) | FishBase wild maximum age, reference 94119. |
 | Medium fish | Antarctic silverfish (*Pleuragramma antarctica*) | FishBase wild maximum age, reference 5216. |
-| Squid | Glacial squid (*Psychroteuthis glacialis*) | Two-year model proxy for a short-lived squid cohort. SeaLifeBase has no maximum age for this species. |
+| Squid | Glacial squid (*Psychroteuthis glacialis*) | Three-year model estimate that gives squid time to find a mate under the annual breeding cooldown. SeaLifeBase has no maximum age for this species. |
 | Large fish | Antarctic toothfish (*Dissostichus mawsoni*) | FishBase wild maximum age, reference 88081. |
 | Sharks | Blue shark (*Prionace glauca*) | FishBase wild maximum age, reference 27347. |
 | Humans | Human (*Homo sapiens*) | Existing 72.5-year model cap, close to global life expectancy. AnAge lists a verified record of 122.5 years. |
